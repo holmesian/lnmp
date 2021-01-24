@@ -6,7 +6,7 @@ services:
         env_file:
           - .env
         ports:
-          - "80:80"
+          - "8000:80"
         volumes:
           - ${WWWROOT}:/www/:${WWWROOTTYPE:-rw}
           - ${LOGROOT:-/.}:/var/log/nginx/:${MYSQLDATATYPE:-rw}
@@ -61,8 +61,6 @@ services:
             - ${MYSQLDATA}:/var/lib/mysql:${MYSQLDATATYPE:-rw}
             - ./etc/my.cnf:/etc/mysql/mysql.conf.d/my.cnf:${WWWROOTTYPE:-rw}
         restart: always
-        ports:
-            - "3306:3306"
         networks:
             - default
         environment:
