@@ -8,7 +8,7 @@ services:
         ports: 
           - mode: host 
             protocol: tcp 
-            published: 8000
+            published: ${NGINXPORT:-80}
             target: 80
         volumes:
           - ${WWWROOT}:/www/:${WWWROOTTYPE:-rw}
@@ -64,6 +64,8 @@ services:
             - ${MYSQLDATA}:/var/lib/mysql:${MYSQLDATATYPE:-rw}
             - ./etc/my.cnf:/etc/mysql/mysql.conf.d/my.cnf:${WWWROOTTYPE:-rw}
         restart: always
+        ports:
+            - "${MYSQLPORT:-3306}:3306"
         networks:
             - default
         environment:
