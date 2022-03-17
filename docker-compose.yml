@@ -12,7 +12,7 @@ services:
             target: 80
         volumes:
           - ${WWWROOT}:/www/:${WWWROOTTYPE:-rw}
-          - ${LOGROOT:-/.}:/var/log/nginx/:${MYSQLDATATYPE:-rw}
+          - ${LOGROOT:-/.}:/var/log/nginx/:${WWWROOTTYPE:-rw}
           - ./etc/nginx:/etc/nginx/:${WWWROOTTYPE:-rw}
         environment:
           TZ: "Asia/Shanghai"
@@ -28,6 +28,7 @@ services:
           - .env
         volumes:
           - ${WWWROOT}:/www/:${WWWROOTTYPE:-rw}
+          - ${LOGROOT:-/.}:/var/log/php/:${WWWROOTTYPE:-rw}
           - ./etc/php/php.ini:/usr/local/etc/php/php.ini:${WWWROOTTYPE:-rw}
           - ./etc/php/php-fpm.d/www.conf:/usr/local/etc/php-fpm.d/www.conf:${WWWROOTTYPE:-rw}
         restart: always
@@ -38,6 +39,7 @@ services:
         networks:
           - default
         
+<<<<<<< HEAD
 #    php5-fpm:
 #        image: holmesian/php5-fpm
 #        container_name: php5-fpm
@@ -54,6 +56,26 @@ services:
 #          - SYS_PTRACE
 #        networks:
 #          - default
+=======
+    php5-fpm:
+        image: holmesian/php5-fpm
+        container_name: php5-fpm
+        hostname: php5-fpm
+        env_file:
+          - .env
+        volumes:
+          - ${WWWROOT}:/www/:${WWWROOTTYPE}
+          - ${LOGROOT:-/.}:/var/log/php/:${WWWROOTTYPE:-rw}
+          - ./etc/php/php.ini:/usr/local/etc/php/php.ini:${WWWROOTTYPE:-rw}
+          - ./etc/php/php-fpm.d/www.conf:/usr/local/etc/php-fpm.d/www.conf:${WWWROOTTYPE:-rw}
+        restart: always
+        environment:
+          TZ: "Asia/Shanghai"
+        cap_add:
+          - SYS_PTRACE
+        networks:
+          - default
+>>>>>>> master
 
 
     mysql:
