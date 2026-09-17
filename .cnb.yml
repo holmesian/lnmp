@@ -2,7 +2,7 @@
 # push 到对应分支时，构建该分支架构的 php-fpm 镜像并推送到 CNB 制品库。
 # master 分支构建 linux/amd64，arm 分支构建 linux/arm64（由 build.sh 自动识别）。
 
-master:
+main:
   push:
     - services:
         - docker

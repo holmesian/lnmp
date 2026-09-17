@@ -10,7 +10,7 @@
 #   ./build.sh php8 v1.2.3        # 自定义 tag
 #
 # 说明:
-#   - 默认分支 master 构建 linux/amd64 镜像；arm 分支构建 linux/arm64 镜像。
+#   - 默认分支 main 构建 linux/amd64 镜像；arm 分支构建 linux/arm64 镜像。
 #   - 在 CNB 流水线中无需手动 docker login，内置凭据会自动认证到 CNB 制品库；
 #     本地手动构建时可设置 CNB_TOKEN / CNB_TOKEN_USER_NAME 进行登录。
 #
