@@ -46,12 +46,12 @@ php_image() {
   fi
 }
 
-# 根据版本返回本地构建目录（master 上为 php8，arm 分支上为 php8-arm）
+# 根据版本返回本地构建目录（main 上为 php8-fpm，arm 分支上为 php8-arm）
 php_build_dir() {
   case "$1" in
     5) echo "php5-fpm" ;;
     7) echo "php7-fpm" ;;
-    8) [ -d php8 ] && echo "php8" || echo "php8-arm" ;;
+    8) [ -d php8-fpm ] && echo "php8-fpm" || echo "php8-arm" ;;
   esac
 }
 

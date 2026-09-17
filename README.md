@@ -63,7 +63,7 @@ nginx  php7-fpm/php5-fpm  mysql  redis 的 docker 开发环境
 
 - 默认分支 `main` 构建 x86/amd64 架构镜像。
 - `arm` 分支构建 arm64 架构镜像，由 `build.sh` 根据当前分支自动选择目标架构。
-- 各版本目录（`php5-fpm` / `php7-fpm` / `php8`）下的 Dockerfile 均已内置 PostgreSQL 支持（`pdo_pgsql`、`pgsql`）。
+- 各版本目录（`php5-fpm` / `php7-fpm` / `php8-fpm`，arm 分支为 `php8-arm`）下的 Dockerfile 均已内置 PostgreSQL 支持（`pdo_pgsql`、`pgsql`）。
 
 # 构建并推送镜像
 
