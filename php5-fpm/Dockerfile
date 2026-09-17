@@ -19,8 +19,8 @@ RUN sed -i "s@http://deb.debian.org@http://archive.debian.org@g" /etc/apt/source
 
 #  更新安装依赖包和PHP核心拓展
 RUN apt-get update --fix-missing \
-    && apt-get install -y --no-install-recommends git libbz2-dev libmagickwand-dev libmcrypt-dev  zlib1g-dev  libzip-dev libfreetype6-dev libjpeg62-turbo-dev\
-    && docker-php-ext-install -j$(nproc) gd bcmath zip pdo_mysql opcache mysqli mcrypt \
+    && apt-get install -y --no-install-recommends git libbz2-dev libmagickwand-dev libmcrypt-dev  zlib1g-dev libpq-dev libzip-dev libfreetype6-dev libjpeg62-turbo-dev\
+    && docker-php-ext-install -j$(nproc) gd bcmath zip pdo_mysql pdo_pgsql pgsql opcache mysqli mcrypt \
     && pecl install imagick-beta\
     && docker-php-ext-enable imagick mcrypt \
     && docker-php-ext-configure gd --with-freetype-dir=/usr/include/ --with-jpeg-dir=/usr/include/ \

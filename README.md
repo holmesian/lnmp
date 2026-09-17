@@ -59,3 +59,19 @@ nginx  php7-fpm/php5-fpm  mysql  redis 的 docker 开发环境
     
     - docker container 中的网站根目录为 /www 
 
+# 分支与架构
+
+- 默认分支 `master` 构建 x86/amd64 架构镜像。
+- `arm` 分支构建 arm64 架构镜像，由 `build.sh` 根据当前分支自动选择目标架构。
+- 各版本目录（`php5-fpm` / `php7-fpm` / `php8`）下的 Dockerfile 均已内置 PostgreSQL 支持（`pdo_pgsql`、`pgsql`）。
+
+# 构建并推送镜像
+
+提供 `build.sh` 脚本，将对应目录下的 Dockerfile 构建为镜像并推送到 CNB 制品库：
+
+    ./build.sh php7-fpm            # 推送到 ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:latest
+    ./build.sh php8 v1.0.0        # 自定义 tag
+
+也可通过 CNB 流水线（`.cnb.yml`）在 push 到 `master` / `arm` 分支时自动构建并推送。
+
+
