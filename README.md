@@ -74,4 +74,22 @@ nginx  php7-fpm/php5-fpm  mysql  redis 的 docker 开发环境
 
 也可通过 CNB 流水线（`.cnb.yml`）在 push 到 `main` / `arm` 分支时自动构建并推送。
 
+# 交互式生成 docker-compose 与配置
+
+`docker-compose.yml` 由 `init.sh` 根据选择动态生成（已加入 `.gitignore`），`docker-compose.yml.sample` 为源模板。
+
+    ./init.sh
+
+`init.sh` 会：
+
+- 检测系统架构（amd64 / arm64），据此选择构建平台；
+- 选择启用的 PHP 版本（php5 / php7 / php8，可多选）与组件（nginx / mysql / postgresql / redis）；
+- 选择开发（dev）或生产（prod）环境（prod 下数据库不对外暴露端口）；
+- 生成 `docker-compose.yml`，以及 nginx 站点配置、php-fpm、mysql、postgresql 的配置文件；
+- 在 CNB 环境中将 php-fpm 镜像指向 `${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:php<版本>`，并提示对应的 `./build.sh` 构建命令。
+
+生成完成后执行：
+
+    docker-compose up -d
+
 

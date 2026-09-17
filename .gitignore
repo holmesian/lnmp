@@ -3,3 +3,7 @@
 mysql
 lnmp
 /etc/nginx/conf.d/*.conf
+
+# 由 init.sh 生成，不纳入版本管理
+/docker-compose.yml
+etc/postgresql.conf
