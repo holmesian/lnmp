@@ -10,7 +10,7 @@ main:
         - name: 构建并推送 php-fpm 镜像 (amd64)
           script:
             - chmod +x build.sh
-            - ./build.sh php7-fpm
+            - ./build.sh
 
 arm:
   push:
@@ -20,4 +20,4 @@ arm:
         - name: 构建并推送 php-fpm 镜像 (arm64)
           script:
             - chmod +x build.sh
-            - ./build.sh php7-fpm
+            - ./build.sh

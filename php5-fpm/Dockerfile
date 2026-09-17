@@ -18,8 +18,12 @@ RUN sed -i "s@http://deb.debian.org@http://archive.debian.org@g" /etc/apt/source
 #RUN mv /etc/apt/sources.list /etc/apt/sources.list.bak && mv sources.list /etc/apt/
 
 #  更新安装依赖包和PHP核心拓展
-RUN apt-get update --fix-missing \
-    && apt-get install -y --no-install-recommends git libbz2-dev libmagickwand-dev libmcrypt-dev  zlib1g-dev libpq-dev libzip-dev libfreetype6-dev libjpeg62-turbo-dev\
+RUN echo 'APT::Get::AllowUnauthenticated "true";' > /etc/apt/apt.conf.d/99allow \
+    && echo 'Acquire::AllowInsecureRepositories "true";' >> /etc/apt/apt.conf.d/99allow \
+    && echo 'Acquire::AllowDowngradeToInsecureRepositories "true";' >> /etc/apt/apt.conf.d/99allow \
+    && echo 'Acquire::Check-Valid-Until "false";' >> /etc/apt/apt.conf.d/99allow \
+    && apt-get update --fix-missing \
+    && apt-get install -y --no-install-recommends --allow-unauthenticated git libbz2-dev libmagickwand-dev libmcrypt-dev  zlib1g-dev libpq-dev libzip-dev libfreetype6-dev libjpeg62-turbo-dev\
     && docker-php-ext-install -j$(nproc) gd bcmath zip pdo_mysql pdo_pgsql pgsql opcache mysqli mcrypt \
     && pecl install imagick-beta\
     && docker-php-ext-enable imagick mcrypt \

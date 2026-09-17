@@ -67,12 +67,16 @@ nginx  php7-fpm/php5-fpm  mysql  redis 的 docker 开发环境
 
 # 构建并推送镜像
 
-提供 `build.sh` 脚本，将对应目录下的 Dockerfile 构建为镜像并推送到 CNB 制品库：
+提供 `build.sh` 脚本，将对应目录下的 Dockerfile 构建为镜像并推送到 CNB 制品库。默认构建**当前架构下的全部** php-fpm 镜像：
 
-    ./build.sh php7-fpm            # 推送到 ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:latest
-    ./build.sh php8 v1.0.0        # 自定义 tag
+    ./build.sh                 # 构建当前架构全部 php*-fpm 镜像（amd64: php5/php7/php8）
+    ./build.sh php7-fpm        # 仅构建指定目录，tag 由目录名推导（php7-fpm -> php7）
+    ./build.sh php8-fpm v1.0.0 # 指定目录并显式指定 tag
 
-也可通过 CNB 流水线（`.cnb.yml`）在 push 到 `main` / `arm` 分支时自动构建并推送。
+镜像地址为 `${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:<tag>`，默认 tag 由目录名推导：
+`php5-fpm -> php5`，`php7-fpm -> php7`，`php8-fpm`/`php8-arm -> php8`。
+
+也可通过 CNB 流水线（`.cnb.yml`）在 push 到 `main` / `arm` 分支时自动构建并推送当前架构的全部镜像。
 
 # 交互式生成 docker-compose 与配置
 
