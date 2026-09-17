@@ -161,7 +161,9 @@ group = www-data
 ;                            (IPv6 and IPv4-mapped) on a specific port;
 ;   '/path/to/unix/socket' - to listen on a unix socket.
 ; Note: This value is mandatory.
-listen = 127.0.0.1:9000
+; 注意：php-fpm 与 nginx 位于不同容器，必须监听 0.0.0.0。
+; 若使用 127.0.0.1，nginx 容器无法连入，访问 PHP 会直接 502 Bad Gateway。
+listen = 0.0.0.0:9000
 
 ; Set listen(2) backlog.
 ; Default Value: 65535 (-1 on FreeBSD and OpenBSD)

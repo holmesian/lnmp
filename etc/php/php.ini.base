@@ -2053,17 +2053,3 @@ ldap.max_links = -1
 ; ; xdebug.remote_log=/www/xdebug.log
 
 
-;如果是 production 环境 请增加如下配置
- zend.exception_ignore_args = On
- error_log = /var/log/php
- memory_limit = 128M
-; error_reporting = E_ERROR
-; display_errors = Off
-; display_startup_errors = Off
- mysqlnd.collect_memory_statistics = Off
- zend.assertions = -1
- opcache.huge_code_pages=1
- max_execution_time = 600
- max_input_time = 610
-; open_basedir = "/www:/tmp/:/var/tmp/:/proc/"
- disable_functions = exec,passthru,system,shell_exec,popen,ini_restore,

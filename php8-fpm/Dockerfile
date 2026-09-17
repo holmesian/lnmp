@@ -1,4 +1,6 @@
-FROM php:8.2-fpm
+# PHP 版本可用 --build-arg PHP_VERSION=8.5 覆盖（已验证 8.4）
+ARG PHP_VERSION=8.4
+FROM php:${PHP_VERSION}-fpm
 
 LABEL maintainer="Holmesian <i@holmesian.org>"
 
@@ -15,14 +17,14 @@ RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
 
 #  更新安装依赖包和PHP核心拓展 remove zlibc
 RUN apt-get update  \
-    && apt-get install -y --no-install-recommends git libbz2-dev libmagickwand-dev libmcrypt-dev zlib1g-dev libpq-dev libzip-dev libfreetype6-dev libjpeg62-turbo-dev libwebp-dev libjpeg-dev libpng-dev \
+    && apt-get install -y --no-install-recommends git libbz2-dev libmagickwand-dev libmcrypt-dev zlib1g-dev libpq-dev libzip-dev libfreetype6-dev libjpeg62-turbo-dev libwebp-dev libjpeg-dev libpng-dev libicu-dev \
     && cd /usr/local/bin/ \
     && apt-get upgrade -y \
     && docker-php-source extract \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-configure zip \
     && docker-php-ext-configure opcache --enable-opcache \
-    && docker-php-ext-install -j$(nproc) gd bcmath zip pdo_mysql pdo_pgsql pgsql opcache mysqli \
+    && docker-php-ext-install -j$(nproc) gd bcmath zip pdo_mysql pdo_pgsql pgsql opcache mysqli intl \
     && docker-php-ext-enable gd  \
     && pecl install redis \
     && docker-php-ext-enable redis \

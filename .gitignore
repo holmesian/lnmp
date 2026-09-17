@@ -7,3 +7,7 @@ lnmp
 # 由 init.sh 生成，不纳入版本管理
 /docker-compose.yml
 etc/postgresql.conf
+etc/php/php.ini
+etc/php/php-fpm.d/www.conf
+etc/php/*.bak
+etc/php/php-fpm.d/*.bak

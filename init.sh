@@ -280,26 +280,36 @@ EOF
   fi
 } > etc/postgresql.conf
 
-# php-fpm / mysql 配置：已存在则保留（不覆盖），缺失则生成最小可用版本
-if [ ! -f etc/php/php.ini ]; then
-  echo "display_errors = On" > etc/php/php.ini
-  echo "已生成默认 etc/php/php.ini"
-fi
-if [ ! -f etc/php/php-fpm.d/www.conf ]; then
-cat > etc/php/php-fpm.d/www.conf <<'EOF'
-[www]
-user = www-data
-group = www-data
-listen = 127.0.0.1:9000
-pm = dynamic
-pm.max_children = 5
-pm.start_servers = 3
-pm.min_spare_servers = 1
-pm.max_spare_servers = 3
-php_flag[display_errors] = on
-EOF
-  echo "已生成默认 etc/php/php-fpm.d/www.conf"
-fi
+# php-fpm 配置：按运行环境由「公共 base + 环境差异化」生成
+# $1=公共模板(base)  $2=环境差异化模板(dev/prod)  $3=输出文件
+gen_from_env() {
+  local base="$1" diff="$2" out="$3"
+  if [ ! -f "$base" ]; then
+    echo "警告: 缺少公共模板 ${base}，跳过生成 ${out}" >&2
+    return 0
+  fi
+  # 首次生成前备份可能存在的手写配置
+  if [ -f "$out" ] && [ ! -f "${out}.bak" ]; then
+    cp "$out" "${out}.bak"
+    echo "已备份原有 $(basename "$out") 到 ${out}.bak"
+  fi
+  {
+    echo "; 由 init.sh 自动生成 (${ENV} 环境)，请勿手动修改"
+    echo "; 需要调整请编辑 $(basename "$base") 或 $(basename "$diff") 后重新运行 ./init.sh"
+    echo
+    cat "$base"
+    if [ -f "$diff" ]; then
+      echo
+      cat "$diff"
+    else
+      echo "警告: 缺少环境配置模板 ${diff}" >&2
+    fi
+  } > "$out"
+}
+
+gen_from_env etc/php/php.ini.base "etc/php/php.ini.${ENV}" etc/php/php.ini
+gen_from_env etc/php/php-fpm.d/www.conf.base "etc/php/php-fpm.d/www.conf.${ENV}" etc/php/php-fpm.d/www.conf
+echo "已按 ${ENV} 环境生成 etc/php/php.ini 与 etc/php/php-fpm.d/www.conf"
 if [ ! -f etc/my.cnf ]; then
   cp /dev/null etc/my.cnf 2>/dev/null || true
   echo "请补充 etc/my.cnf（可参考 docker-compose.yml.sample 中的说明）"

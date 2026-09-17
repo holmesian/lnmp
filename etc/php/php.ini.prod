@@ -1,0 +1,40 @@
+; ============================================================
+; 生产环境 (prod) 差异化配置
+; init.sh 生成顺序: php.ini.base + php.ini.prod  ->  etc/php/php.ini
+; 相同指令以本文件的取值为准，请勿修改生成结果，请编辑本文件
+; ============================================================
+
+; ---------- 错误显示：不暴露给用户，仅落日志 ----------
+expose_php = Off
+display_errors = Off
+display_startup_errors = Off
+error_reporting = E_ALL & ~E_DEPRECATED & ~E_STRICT
+log_errors = On
+error_log = /var/log/php/php_errors.log
+html_errors = Off
+
+; ---------- 资源限制：收紧，防止异常请求拖垮服务 ----------
+memory_limit = 128M
+max_execution_time = 600
+max_input_time = 610
+zend.assertions = -1
+zend.exception_ignore_args = On
+mysqlnd.collect_memory_statistics = Off
+
+realpath_cache_size = 4096K
+realpath_cache_ttl = 600
+
+; ---------- OPcache：关闭时间戳校验换取最佳性能 ----------
+; 注意：发布/更新代码后需要重载 php-fpm 才会生效
+opcache.enable = 1
+opcache.validate_timestamps = 0
+opcache.revalidate_freq = 60
+opcache.memory_consumption = 256
+opcache.interned_strings_buffer = 16
+opcache.max_accelerated_files = 20000
+opcache.huge_code_pages = 1
+
+; ---------- 安全加固 ----------
+; 限制 PHP 可访问目录（确认业务路径后再启用）
+; open_basedir = /www:/tmp:/var/tmp:/proc
+disable_functions = exec,passthru,system,shell_exec,popen,ini_restore,
