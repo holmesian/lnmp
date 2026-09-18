@@ -1,7 +1,7 @@
 version: "3"
 services:
     nginx:
-        image: nginx:stable-alpine
+        image: fholzer/nginx-brotli
         container_name: nginx
         env_file:
           - .env
@@ -17,20 +17,25 @@ services:
         environment:
           TZ: "Asia/Shanghai"
         restart: always
+        deploy:
+            resources:
+               limits:
+                   cpus: "2.00"
+                   memory: 512MB
         networks:
           - default
-    
+
     php-fpm:
-        image: holmesian/php7-fpm:latest
+        image: docker.cnb.cool/doc5/lnmp:php8
         container_name: php-fpm
         hostname: php-fpm
         env_file:
           - .env
         volumes:
-          - ${WWWROOT}:/www/:${WWWROOTTYPE:-rw}
-          - ${LOGROOT:-/.}:/var/log/php/:${WWWROOTTYPE:-rw}
-          - ./etc/php/php.ini:/usr/local/etc/php/php.ini:${WWWROOTTYPE:-rw}
-          - ./etc/php/php-fpm.d/www.conf:/usr/local/etc/php-fpm.d/www.conf:${WWWROOTTYPE:-rw}
+          - ${WWWROOT}:/www/:rw
+          - ${LOGROOT:-/.}:/var/log/php/:rw
+          - ./etc/php/php.ini:/usr/local/etc/php/php.ini:rw
+          - ./etc/php/php-fpm.d/www.conf:/usr/local/etc/php-fpm.d/www.conf:rw
         restart: always
         environment:
           TZ: "Asia/Shanghai"
@@ -38,7 +43,7 @@ services:
           - SYS_PTRACE
         networks:
           - default
-        
+
     mysql:
         image: mysql:5
         container_name: mysql
@@ -46,9 +51,15 @@ services:
         env_file:
             - .env
         volumes:
-            - ${MYSQLDATA}:/var/lib/mysql:${MYSQLDATATYPE:-rw}
+            - ${MYSQLDATA}:/var/lib/mysql/:${MYSQLDATATYPE:-rw}
             - ./etc/my.cnf:/etc/mysql/mysql.conf.d/my.cnf:${WWWROOTTYPE:-rw}
         restart: always
+        deploy:
+            resources:
+               limits:
+                   cpus: "3.00"
+                   memory: 1.8G
+
         ports:
             - "${MYSQLPORT:-3306}:3306"
         networks:
@@ -56,16 +67,34 @@ services:
         environment:
             MYSQL_ROOT_PASSWORD: ${MYSQLPASWD:-123456}
             TZ: "Asia/Shanghai"
- 
-    
+        
             
     redis_db:
         image: redis:6-alpine
         container_name: redis_db
         hostname: redis_db
         restart: always
+        deploy:
+            resources:
+               limits:
+                   cpus: "2.00"
+                   memory: 512MB
         environment:
             TZ: "Asia/Shanghai"
+        networks:
+            - default
+
+
+    infinity_emb:
+        image: michaelf34/infinity:latest-cpu
+        container_name: infinity_emb
+        environment:
+            - HF_ENDPOINT=https://hf-mirror.com
+        ports:
+            - "1234:1234"
+
+        command: v2 --model-id BAAI/bge-base-zh-v1.5 --engine ctranslate2 --port 1234
+        restart: always
         networks:
             - default
 
