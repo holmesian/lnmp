@@ -67,8 +67,36 @@ services:
         environment:
             MYSQL_ROOT_PASSWORD: ${MYSQLPASWD:-123456}
             TZ: "Asia/Shanghai"
-        
-            
+
+    postgresql:
+        image: postgres:16
+        container_name: postgresql
+        hostname: postgresql
+        # 注意：这里不能用 env_file: .env —— .env 里的 PGDATA 是宿主路径，
+        # 注入容器后会覆盖 postgres 自身的 PGDATA，导致 initdb 把数据写进容器内部目录
+        # 而非挂载卷，容器一重建数据即丢失。所需变量改为在 environment 中显式声明。
+        volumes:
+            - ${PGDATA}:/var/lib/postgresql/data/:rw
+            - ./etc/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+        # 官方镜像默认读取 PGDATA 内的 postgresql.conf；要让我们挂载的这份生效，
+        # 必须显式指定 config_file，否则挂载形同虚设
+        command: postgres -c config_file=/etc/postgresql/postgresql.conf
+        restart: always
+        deploy:
+            resources:
+               limits:
+                   cpus: "2.00"
+                   memory: 512MB
+        ports:
+            - "${PGPORT:-5432}:5432"
+        networks:
+          - default
+        environment:
+            POSTGRES_PASSWORD: ${PGPASWD:-123456}
+            # 显式锁死容器内的数据目录，与卷挂载路径保持一致
+            PGDATA: /var/lib/postgresql/data
+            TZ: "Asia/Shanghai"
+
     redis_db:
         image: redis:6-alpine
         container_name: redis_db

@@ -1,0 +1,65 @@
+; ============================================================
+; 生产环境 (prod) 差异化配置
+; init.sh 生成顺序: php.ini.base + php.ini.prod  ->  etc/php/php.ini
+; 相同指令以本文件的取值为准，请勿修改生成结果，请编辑本文件
+; ------------------------------------------------------------
+; 取值基于本机（4 vCPU / 3.8G 内存 / 22 容器）实测调优，
+; 与上游默认 prod 模板有差异，差异处均已注明原因。
+; ============================================================
+
+; ---------- 调试器：生产环境一律关闭 ----------
+; 当前 php-fpm 镜像未编译 xdebug（php -m 无输出），此处显式关闭，
+; 防止后续换镜像或 conf.d 引入扩展后被自动开启（xdebug 会让请求耗时成倍上升）。
+xdebug.mode = off
+xdebug.start_with_request = no
+xdebug.remote_enable = 0
+xdebug.remote_autostart = 0
+xdebug.auto_trace = 0
+xdebug.trace_enable_trigger = 0
+xdebug.profiler_enable = 0
+xdebug.default_enable = 0
+
+; ---------- 错误显示：不暴露给用户，仅落日志 ----------
+expose_php = Off
+display_errors = Off
+display_startup_errors = Off
+error_reporting = E_ALL & ~E_DEPRECATED & ~E_STRICT
+log_errors = On
+; 必须指向文件：指向目录时 PHP 打开失败，错误会回落到 stderr 并被 nginx 收进 error.log，
+; 历史上「IpHelper 每请求一条」就是这么把 error.log 刷到 8GB 的。
+error_log = /var/log/php/php-error.log
+html_errors = Off
+log_errors_max_len = 1024
+zend.exception_ignore_args = On
+zend.assertions = -1
+mysqlnd.collect_memory_statistics = Off
+
+; ---------- 资源限制 ----------
+; 主机物理内存仅 3.8G，绝不能设 -1（不限制）
+memory_limit = 256M
+; 本站存在导入/导出类长任务，与 nginx 的 fastcgi_read_timeout 7200s 对齐
+max_execution_time = 7200
+max_input_time = 610
+; 框架类应用打开大量文件，默认 16k 的 realpath 缓存命中率极低
+realpath_cache_size = 4096K
+realpath_cache_ttl = 600
+
+; ---------- OPcache ----------
+opcache.enable = 1
+opcache.memory_consumption = 128
+opcache.interned_strings_buffer = 16
+opcache.max_accelerated_files = 20000
+opcache.save_comments = 1
+; 与上游模板不同：本机站点少、发布频率低，保留时间戳校验（2s 粒度）以免
+; 改完代码忘记 reload php-fpm，这点性能代价可忽略。
+opcache.validate_timestamps = 1
+opcache.revalidate_freq = 2
+; PHP 8 已移除 opcache.fast_shutdown，写了也无效
+; opcache.huge_code_pages 需要系统预分配大页，本机未配置，不启用
+
+; ---------- 安全加固 ----------
+; 上游模板默认禁用 exec/passthru/system/shell_exec/popen；
+; 本站 DataStation(OA) 存在命令行调用，启用会导致功能异常，故不开。
+; disable_functions = exec,passthru,system,shell_exec,popen,ini_restore,
+; 限制 PHP 可访问目录（确认业务路径后再启用）
+; open_basedir = /www:/tmp:/var/tmp:/proc

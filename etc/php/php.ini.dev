@@ -1,0 +1,34 @@
+; ============================================================
+; 开发环境 (dev) 差异化配置
+; init.sh 生成顺序: php.ini.base + php.ini.dev  ->  etc/php/php.ini
+; 相同指令以本文件的取值为准，请勿修改生成结果，请编辑本文件
+; ============================================================
+
+; ---------- 错误显示：全部输出到页面 ----------
+expose_php = On
+display_errors = On
+display_startup_errors = On
+error_reporting = E_ALL
+log_errors = On
+; 输出到标准错误，便于 docker logs 直接查看
+error_log = /dev/stderr
+html_errors = On
+
+; ---------- 资源限制：放宽便于调试 ----------
+memory_limit = -1
+max_execution_time = 7200
+max_input_time = -1
+zend.assertions = 1
+zend.exception_ignore_args = Off
+mysqlnd.collect_memory_statistics = On
+
+realpath_cache_size = 4096K
+realpath_cache_ttl = 60
+
+; ---------- OPcache：每次请求校验时间戳，改代码即时生效 ----------
+opcache.enable = 1
+opcache.validate_timestamps = 1
+opcache.revalidate_freq = 0
+opcache.memory_consumption = 128
+opcache.interned_strings_buffer = 8
+opcache.max_accelerated_files = 10000

@@ -1,0 +1,23 @@
+# CNB 云原生构建配置
+# push 到对应分支时，构建该分支架构的 php-fpm 镜像并推送到 CNB 制品库。
+# master 分支构建 linux/amd64，arm 分支构建 linux/arm64（由 build.sh 自动识别）。
+
+main:
+  push:
+    - services:
+        - docker
+      stages:
+        - name: 构建并推送 php-fpm 镜像 (amd64)
+          script:
+            - chmod +x build.sh
+            - ./build.sh
+
+arm:
+  push:
+    - services:
+        - docker
+      stages:
+        - name: 构建并推送 php-fpm 镜像 (arm64)
+          script:
+            - chmod +x build.sh
+            - ./build.sh

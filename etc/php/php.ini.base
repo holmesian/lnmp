@@ -327,13 +327,13 @@ disable_classes =
 ; be increased on systems where PHP opens many files to reflect the quantity of
 ; the file operations performed.
 ; http://php.net/realpath-cache-size
-realpath_cache_size = 4096K
+;realpath_cache_size = 16k
 
 ; Duration of time, in seconds for which to cache realpath information for a given
 ; file or directory. For systems with rarely changing files, consider increasing this
 ; value.
 ; http://php.net/realpath-cache-ttl
-realpath_cache_ttl = 600
+;realpath_cache_ttl = 120
 
 ; Enables or disables the circular reference collector.
 ; http://php.net/zend.enable-gc
@@ -360,7 +360,7 @@ zend.enable_gc = On
 ; threat in any way, but it makes it possible to determine whether you use PHP
 ; on your server or not.
 ; http://php.net/expose-php
-expose_php = Off
+expose_php = On
 
 ;;;;;;;;;;;;;;;;;;;
 ; Resource Limits ;
@@ -390,9 +390,7 @@ max_input_time = -1
 
 ; Maximum amount of memory a script may consume (128MB)
 ; http://php.net/memory-limit
-; 原值 -1 表示不限制，任何失控脚本都能吃光 3.8G 物理内存。
-; 全文唯一定义（文末重复的那条 memory_limit=128M 已删除，避免后者静默覆盖）。
-memory_limit = 256M
+memory_limit = -1
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ; Error handling and logging ;
@@ -465,7 +463,7 @@ error_reporting = E_ALL
 ; Development Value: On
 ; Production Value: Off
 ; http://php.net/display-errors
-display_errors = Off
+display_errors = On
 
 ; The display of errors which occur during PHP's startup sequence are handled
 ; separately from display_errors. PHP's default behavior is to suppress those
@@ -476,7 +474,7 @@ display_errors = Off
 ; Development Value: On
 ; Production Value: Off
 ; http://php.net/display-startup-errors
-display_startup_errors = Off
+display_startup_errors = On
 
 ; Besides displaying errors, PHP can also log errors to locations such as a
 ; server-specific log, STDERR, or a location specified by the error_log
@@ -659,7 +657,7 @@ auto_globals_jit = On
 ; Its value may be 0 to disable the limit. It is ignored if POST data reading
 ; is disabled through enable_post_data_reading.
 ; http://php.net/post-max-size
-post_max_size = 512M
+post_max_size = 64M
 
 ; Automatically add files before PHP document.
 ; http://php.net/auto-prepend-file
@@ -679,7 +677,7 @@ default_mimetype = "text/html"
 ; PHP's default character set is set to UTF-8.
 ; http://php.net/default-charset
 default_charset = "UTF-8"
-
+default_charset = "GBK"
 ; PHP internal character encoding is set to empty.
 ; If empty, default_charset is used.
 ; http://php.net/internal-encoding
@@ -2036,11 +2034,13 @@ ldap.max_links = -1
 ; End:
 
 ; [xdebug]
- xdebug.remote_enable=false
+; 生产环境不启用 xdebug：本镜像未编译该扩展，以下全部保持注释状态。
+; 如需调试请改用 php-fpm 镜像的 Dockerfile-with-xdebug 变体，并在 php.ini.dev 中开启。
+; xdebug.remote_enable=false
 ; xdebug.remote_handler=dbgp
 
 ; ;启用代码自动跟踪
- xdebug.auto_trace=0
+; xdebug.auto_trace=0
 ; ;配置远程端口
 ; xdebug.remote_port=9009
 ; ;配置调试IP
@@ -2055,26 +2055,3 @@ ldap.max_links = -1
 ; ; xdebug.remote_log=/www/xdebug.log
 
 
-;如果是 production 环境 请增加如下配置
- zend.exception_ignore_args = On
-; 原值 /var/log/php 是目录而非文件，PHP 打开失败导致错误日志被丢弃；改为具体文件
- error_log = /var/log/php/php-error.log
- error_reporting = E_ERROR
- display_errors = Off
- display_startup_errors = Off
-; mysqlnd.collect_memory_statistics = Off
-; zend.assertions = -1
-; opcache.huge_code_pages=1
-; max_execution_time / memory_limit 以文件前部的唯一定义为准（此处重复会静默覆盖前者）
- max_input_time = 610
-; open_basedir = "/www:/tmp/:/var/tmp/:/proc/:/etc/xdg"
-; disable_functions = exec,passthru,system,shell_exec,popen,ini_restore,
-
- opcache.revalidate_freq=60
- opcache.validate_timestamps=1
- opcache.max_accelerated_files=7963
- opcache.memory_consumption=128
- opcache.interned_strings_buffer=16
-; PHP 8 已移除 opcache.fast_shutdown（原 opcache.fast_shutdown=1 为无效指令，直接删除）
- opcache.revalidate_freq=2
- opcache.save_comments=1

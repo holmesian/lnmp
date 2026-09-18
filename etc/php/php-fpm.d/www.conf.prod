@@ -1,0 +1,33 @@
+; ============================================================
+; 生产环境 (prod) php-fpm 进程池配置
+; init.sh 生成顺序: www.conf.base + www.conf.prod  ->  etc/php/php-fpm.d/www.conf
+; ------------------------------------------------------------
+; 取值基于本机（4 vCPU / 3.8G 内存 / 22 容器）实测：
+; 单个 worker 实测 RSS 仅 11~14M，因此按实际用量而非上游模板的 50 子进程配置。
+; ============================================================
+
+pm = dynamic
+; 上游模板 50 子进程 × memory_limit 会瞬间吃光 3.8G 物理内存，此处按实测收敛
+pm.max_children = 12
+pm.start_servers = 4
+pm.min_spare_servers = 2
+pm.max_spare_servers = 6
+; 每处理 600 个请求后重启子进程，回收第三方库的内存泄漏
+pm.max_requests = 600
+
+slowlog = /var/log/php/slow.log
+; 只配 slowlog 不配阈值，慢日志永远不会写入一行
+request_slowlog_timeout = 10s
+; 上游模板的 request_terminate_timeout = 120s 与本站 7200s 长任务策略冲突，不启用
+; request_terminate_timeout = 0
+
+; 强制关闭错误显示（不可被 ini_set 覆盖）
+php_flag[display_errors] = off
+php_admin_flag[log_errors] = on
+php_admin_value[memory_limit] = 256M
+
+; 上游模板的 clear_env = yes 会清空环境变量，本站有通过环境变量传入的配置，不开
+; clear_env = no
+; catch_workers_output = yes 会把 worker 的 stdout/stderr 灌进主错误日志，不开
+; catch_workers_output = no
+; security.limit_extensions = .php 与现有站点（含 .php/ 形式 PATH_INFO）无冲突，暂不限制
