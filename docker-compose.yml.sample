@@ -63,7 +63,20 @@ services:
           - .env
         volumes:
           - ${PGDATA}:/var/lib/postgresql/data/:rw
-          - ./etc/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+        # 通过 -c 在镜像默认配置之上做覆盖。
+        # 注意：不要把配置文件挂到 /etc/postgresql/postgresql.conf —— 官方 postgres 镜像
+        # 是源码构建（/usr/local/pgsql），不读 Debian 打包路径，那个挂载不会生效。
+        command:
+          - postgres
+          - -c
+          - listen_addresses=*
+          - -c
+          - max_connections=100
+          - -c
+          - shared_buffers=128MB
+          # dev: 记录所有语句及其耗时，便于排查（日志走 stderr，docker logs 可直接看）
+          - -c
+          - log_min_duration_statement=0
         ports:
           - "${PGPORT:-5432}:5432"
         restart: always

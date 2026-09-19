@@ -230,7 +230,22 @@ cat >> "$OUT" <<'EOF'
           - .env
         volumes:
           - ${PGDATA}:/var/lib/postgresql/data/:rw
-          - ./etc/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+        # 通过 -c 在镜像默认配置之上做覆盖。
+        # 注意：不要把配置文件挂到 /etc/postgresql/postgresql.conf —— 官方 postgres 镜像
+        # 是源码构建（/usr/local/pgsql），不读 Debian 打包路径，那个挂载不会生效。
+        command:
+          - postgres
+          - -c
+          - listen_addresses=*
+          - -c
+          - max_connections=100
+          - -c
+          - shared_buffers=128MB
+EOF
+  [ "$ENV" = "dev" ] && cat >> "$OUT" <<'EOF'
+          # dev: 记录所有语句及其耗时，便于排查（日志走 stderr，docker logs 可直接看）
+          - -c
+          - log_min_duration_statement=0
 EOF
   [ "$ENV" = "dev" ] && cat >> "$OUT" <<'EOF'
         ports:
@@ -301,18 +316,8 @@ server {
 }
 EOF
 
-# postgresql 配置（始终重新生成）
-{
-  echo "# 由 init.sh 自动生成，请勿手动修改"
-  echo "listen_addresses = '*'"
-  echo "port = 5432"
-  echo "max_connections = 100"
-  echo "shared_buffers = 128MB"
-  if [ "$ENV" = "dev" ]; then
-    echo "log_min_duration_statement = 0"
-    echo "logging_collector = on"
-  fi
-} > etc/postgresql.conf
+# postgresql 参数直接在 docker-compose.yml 中用 `command: -c xxx=yyy` 覆盖，
+# 不生成独立配置文件（详见 compose 中 postgresql 服务上的注释）
 
 # php-fpm 配置：按运行环境由「公共 base + 环境差异化」生成
 # $1=公共模板(base)  $2=环境差异化模板(dev/prod)  $3=输出文件

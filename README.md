@@ -48,12 +48,11 @@ etc/
     php.ini.base / .dev / .prod         php.ini 模板
     php-fpm.d/www.conf.base / .dev / .prod   php-fpm 进程池模板
   my.cnf, my.cnf.orig             仅在使用可选 mysql 组件时才被挂载
-  postgresql.conf                 init.sh 生成
 php5-fpm/ php7-fpm/ php8-fpm/     各版本镜像的 Dockerfile
 ```
 
 `init.sh` 的生成物（已加入 `.gitignore`）：`docker-compose.yml`、`etc/nginx/conf.d/default.conf`、
-`etc/postgresql.conf`、`etc/php/php.ini`、`etc/php/php-fpm.d/www.conf`。
+`etc/php/php.ini`、`etc/php/php-fpm.d/www.conf`。
 站点配置 `etc/nginx/conf.d/*.conf`（如 `ty.conf`、`typecho.conf`）纳入版本管理，不会被覆盖。
 
 ## 关键设计
@@ -120,6 +119,10 @@ etc/php/php-fpm.d/www.conf.base + etc/php/php-fpm.d/www.conf.dev|prod -> etc/php
 
 ## 备注与常见坑
 
+- **PostgreSQL 参数用 `-c` 覆盖**：官方 `postgres` 镜像为源码构建（安装到 `/usr/local/pgsql`），
+  并不读取 Debian 打包路径 `/etc/postgresql/postgresql.conf` —— 把配置文件挂到该路径**不会生效**。
+  本项目通过 compose 里 `command: postgres -c key=value ...` 传入覆盖项，
+  未覆盖的参数沿用镜像默认值；日志默认走 stderr，`docker logs postgresql` 可直接查看。
 - **`LOGROOT` 必须存在**：`www.conf` 的 `slowlog` 写入容器内 `/var/log/php/`（对应 `.env` 的 `LOGROOT`），
   目录不存在会导致 php-fpm 启动失败。
 - **php-fpm 必须监听 `0.0.0.0:9000`**：nginx 与 php-fpm 是不同容器，

@@ -10,7 +10,6 @@ lnmp
 /docker-compose.yml
 # 站点配置（ty.conf / typecho.conf 等）纳入版本管理，仅忽略自动生成的默认站点
 /etc/nginx/conf.d/default.conf
-etc/postgresql.conf
 etc/php/php.ini
 etc/php/php-fpm.d/www.conf
 etc/php/*.bak
