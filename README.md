@@ -1,154 +1,146 @@
 # lnmp
 
-nginx  php7-fpm/php5-fpm  mysql  redis 的 docker 开发环境
+nginx + php8-fpm/php7-fpm/php5-fpm + postgresql（mysql 可选） + redis 的 Docker 开发环境。
 
-![Docker Image CI](https://github.com/holmesian/lnmp/workflows/Docker%20Image%20CI/badge.svg?branch=master)
+**单分支统一结构**：`php8-fpm` 目录同时服务 `linux/amd64` 与 `linux/arm64`，目标架构由构建时所在机器决定，
+不再维护 amd64 / arm64 两条并行分支。
 
+## 快速开始
 
-# 使用方法
+```bash
+git clone https://cnb.cool/doc5/lnmp.git   # 或 https://github.com/holmesian/lnmp.git
+cd lnmp
 
-下载到本地
+cp .env.sample .env      # 按需修改路径与密码
+./init.sh                # 交互式选择 PHP 版本 / 组件 / 运行环境
+docker compose up -d     # 首次会按当前架构构建 php-fpm 镜像
+```
 
-    git clone https://github.com/holmesian/lnmp.git
+Apple Silicon 上 `docker compose up -d` 会用 compose 文件里的 `build:` 段落本地构建 arm64 镜像，
+无需额外参数；首次构建需要编译 PHP 扩展，耗时较长。
 
-    cd lnmp
+## 默认栈
 
-    cp .env.sample .env
+| 组件 | 镜像 | 端口（dev） | 说明 |
+|---|---|---|---|
+| nginx | `nginx:stable-alpine` | 80 | 站点根目录容器内为 `/www` |
+| php-fpm | 由 `php8-fpm/Dockerfile` 构建，基于 `php:8.4-fpm` | 9000（仅容器网络） | 见下方扩展列表 |
+| postgresql | `postgres:16` | 5432 | prod 环境不对外暴露端口 |
+| redis | `redis:7-alpine` | 6379 | |
+| mysql | `mysql:8.0` | 3306 | **可选组件，`init.sh` 默认不启用** |
 
-根据实际情况编辑 .env
+`php8-fpm` 已内置扩展：`gd` `bcmath` `zip` `pdo_mysql` `pdo_pgsql` `pgsql` `opcache` `mysqli` `intl`
+`redis` `imagick` `mongodb`，并附带 composer。
 
-    # web文件路径
-    WWWROOT=/Users/holmesian/OneDrive/Coding/www
+PHP 版本可通过 build arg 覆盖：`docker build --build-arg PHP_VERSION=8.2 ./php8-fpm`。
 
-    # log文件路径
-    LOGROOT=/Users/holmesian/Downloads/log
+## 目录结构
 
-    # WWWROOT读写模式
-    # WWWROOTTYPE=cached #For MAC
-    #For Win
-    WWWROOTTYPE=rw  
+```
+.cnb.yml                          CNB 流水线（push main 时构建并推送镜像）
+.github/workflows/docker-image.yml 备用 CI：推送到 Docker Hub
+build.sh                          构建并推送 php-fpm 镜像到 CNB 制品库
+init.sh                           交互式生成 docker-compose.yml 与各项配置
+docker-compose.yml.sample         compose 源模板（由 init.sh 参考生成 docker-compose.yml）
+etc/
+  nginx/                          nginx 主配置 + conf.d 站点配置
+  php/
+    php.ini.base / .dev / .prod         php.ini 模板
+    php-fpm.d/www.conf.base / .dev / .prod   php-fpm 进程池模板
+  my.cnf, my.cnf.orig             仅在使用可选 mysql 组件时才被挂载
+  postgresql.conf                 init.sh 生成
+php5-fpm/ php7-fpm/ php8-fpm/     各版本镜像的 Dockerfile
+```
 
-    # mysql数据位置
-    MYSQLDATA=/Users/holmesian/Docker/mysql
+`init.sh` 的生成物（已加入 `.gitignore`）：`docker-compose.yml`、`etc/nginx/conf.d/default.conf`、
+`etc/postgresql.conf`、`etc/php/php.ini`、`etc/php/php-fpm.d/www.conf`。
+站点配置 `etc/nginx/conf.d/*.conf`（如 `ty.conf`、`typecho.conf`）纳入版本管理，不会被覆盖。
 
-    # MYSQLDATA读写模式
-    # MYSQLDATATYPE=delegated #For MAC
-    #For Win
-    MYSQLDATATYPE=rw  
+## 关键设计
 
-    # mysql root密码  默认 123456
-    # MYSQLPASWD={yourpasswd}
+### 1. 单分支统一（amd64 / arm64）
 
+`build.sh` 不再按分支判断架构，而是取当前机器架构：
 
+```bash
+./build.sh                                              # 构建当前架构的全部 php*-fpm 镜像并推送
+./build.sh php8-fpm php8                                # 仅构建指定目录 / 指定 tag
+BUILD_PLATFORM=linux/amd64 ./build.sh                   # 强制单平台（跨架构时自动走 buildx）
+BUILD_PLATFORMS=linux/amd64,linux/arm64 ./build.sh       # 多架构 manifest
+```
 
-执行 docker-compose  (docker-compose version >= 1.27)
+镜像地址为 `${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:<tag>`，
+tag 由目录名推导：`php5-fpm -> php5`、`php7-fpm -> php7`、`php8-fpm -> php8`。
 
-    docker-compose up -d
-    
+### 2. `fastcgi_pass php-fpm:9000` 与 PHP 版本解耦
 
+php-fpm 服务在 compose 里额外挂了 `php-fpm` 网络别名，因此站点配置统一写
+`fastcgi_pass php-fpm:9000;`，切换 PHP 版本（php5/7/8）时**不需要改任何 nginx 配置**。
 
-# 备注
+### 3. 本地自建镜像用独立标签
 
-    - 默认为 php7.4 ;    docker version >= 19
-    
-    - 将 etc\nginx 配置文件中，fastcgi_pass php-fpm:9000 修改为 fastcgi_pass php5-fpm:9000 即可使用 php5
-    
-    - php / php5 目录下的 Dockerfile 为镜像配置文件，可酌情修改重新编译。需调试的环境可以选择holmesian/php5-fpm:xdebug  holmesian/php7-fpm:xdebug 
-    
-    - etc 目录中为相应的配置文件 （nginx/mysql/php）
-    
-    - docker container 中的网站根目录为 /www 
+Docker Hub 上 `holmesian/php8-fpm:latest` 是 amd64 镜像。为避免在 Apple Silicon 上误用，
+本地自建后用 `PHP8_IMAGE` 指定独立标签：
 
-# 分支与架构
+```bash
+# .env
+PHP8_IMAGE=holmesian/php8-fpm:arm64
+```
 
-- 默认分支 `main` 构建 x86/amd64 架构镜像。
-- `arm` 分支构建 arm64 架构镜像，由 `build.sh` 根据当前分支自动选择目标架构。
-- 各版本目录（`php5-fpm` / `php7-fpm` / `php8-fpm`，arm 分支为 `php8-arm`）下的 Dockerfile 均已内置 PostgreSQL 支持（`pdo_pgsql`、`pgsql`）。
-- `php8-fpm` 默认基于 `php:8.4-fpm`（Debian trixie），可用 `--build-arg PHP_VERSION=8.2` / `8.5` 覆盖为其它 8.x 版本。
+不设置该变量时默认用 `holmesian/php8-fpm:latest`。
 
-# 构建并推送镜像
+## PHP 配置模板（dev / prod）
 
-提供 `build.sh` 脚本，将对应目录下的 Dockerfile 构建为镜像并推送到 CNB 制品库。默认构建**当前架构下的全部** php-fpm 镜像：
+`etc/php` 采用「公共模板 + 环境差异化」：`init.sh` 按所选环境拼接 `base + dev|prod` 生成最终配置，
+后者覆盖前者的同名指令。**请改模板文件，不要改生成结果。**
 
-    ./build.sh                 # 构建当前架构全部 php*-fpm 镜像（amd64: php5/php7/php8）
-    ./build.sh php7-fpm        # 仅构建指定目录，tag 由目录名推导（php7-fpm -> php7）
-    ./build.sh php8-fpm v1.0.0 # 指定目录并显式指定 tag
-
-镜像地址为 `${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:<tag>`，默认 tag 由目录名推导：
-`php5-fpm -> php5`，`php7-fpm -> php7`，`php8-fpm`/`php8-arm -> php8`。
-
-也可通过 CNB 流水线（`.cnb.yml`）在 push 到 `main` / `arm` 分支时自动构建并推送当前架构的全部镜像。
-
-# 交互式生成 docker-compose 与配置
-
-`docker-compose.yml` 由 `init.sh` 根据选择动态生成（已加入 `.gitignore`），`docker-compose.yml.sample` 为源模板。
-
-    ./init.sh
-
-`init.sh` 会：
-
-- 检测系统架构（amd64 / arm64），据此选择构建平台；
-- 选择启用的 PHP 版本（php5 / php7 / php8，可多选）与组件（nginx / mysql / postgresql / redis）；
-- 选择开发（dev）或生产（prod）环境（prod 下数据库不对外暴露端口）；
-- 生成 `docker-compose.yml`，以及 nginx 站点配置、php-fpm、mysql、postgresql 的配置文件；
-- **按所选运行环境生成 `etc/php/php.ini` 与 `etc/php/php-fpm.d/www.conf`**；
-- 在 CNB 环境中将 php-fpm 镜像指向 `${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:php<版本>`，并提示对应的 `./build.sh` 构建命令。
-
-生成完成后执行：
-
-    docker-compose up -d
-
-切换运行环境（dev <-> prod）重新执行 `./init.sh` 并选择对应环境即可。
-
-# PHP 配置模板（dev / prod）
-
-`etc/php` 下的配置采用「**公共模板 + 环境差异化**」的方式，由 `init.sh` 按所选环境生成：
-
-源模板（纳入版本管理，需要调参请改这里）：
-
-    etc/php/
-      php.ini.base                      # 各环境共用的基础配置（原 php.ini）
-      php.ini.dev / php.ini.prod        # 环境差异化配置
-      php-fpm.d/www.conf.base           # php-fpm 进程池基础配置（原 www.conf）
-      php-fpm.d/www.conf.dev / .prod    # 环境差异化配置
-
-生成结果（已加入 `.gitignore`，请勿手改）：
-
-    etc/php/php.ini
-    etc/php/php-fpm.d/www.conf
-
-生成规则：`base` + 对应环境的差异化文件，后出现的指令覆盖 `base` 中的同名取值；
-首次生成时会把已存在的同名文件备份为 `*.bak`。
-
-主要差异：
+```
+etc/php/php.ini.base            + etc/php/php.ini.dev|prod        ->  etc/php/php.ini
+etc/php/php-fpm.d/www.conf.base + etc/php/php-fpm.d/www.conf.dev|prod -> etc/php/php-fpm.d/www.conf
+```
 
 | 参数 | dev | prod |
-|------|-----|------|
-| display_errors / display_startup_errors | On | Off |
-| error_reporting | E_ALL | E_ALL & ~E_DEPRECATED & ~E_STRICT |
-| error_log | /dev/stderr（docker logs 直接可见） | /var/log/php/php_errors.log（持久化到 LOGROOT） |
-| memory_limit | -1 | 128M |
-| max_execution_time / max_input_time | 7200 / -1 | 600 / 610 |
-| zend.assertions | 1 | -1 |
-| expose_php | On | Off |
-| opcache.validate_timestamps | 1（改代码即时生效） | 0（需重载 php-fpm 才生效） |
-| opcache.memory_consumption | 128M | 256M |
-| disable_functions | 不限制 | exec/passthru/system 等 |
-| pm.max_children | 10 | 50 |
-| pm.max_requests | 0（不回收，便于断点调试） | 1000（回收防内存泄漏） |
-| request_terminate_timeout | 未设置 | 120s |
-| clear_env | no（保留环境变量） | yes（清理环境变量） |
-| php_flag[display_errors] | on | off（不可被 ini_set 覆盖） |
+|---|---|---|
+| `display_errors` / `expose_php` | On / On | Off / Off |
+| `error_log` | `/dev/stderr`（docker logs 直达） | `/var/log/php/php_errors.log` |
+| `memory_limit` | -1 | 1026M |
+| `max_execution_time` / `max_input_time` | 7200 / -1 | 1200 / 1024 |
+| `opcache.validate_timestamps` | 1（改代码即时生效） | 0（需重载 php-fpm） |
+| `disable_functions` | 不限制 | `exec,passthru,system,...` |
+| `pm.max_children` | 10 | 50 |
+| `pm.max_requests` | 0 | 1000 |
+| `request_terminate_timeout` | 未设置 | 1300s（> max_execution_time） |
+| `clear_env` | no | yes |
 
-注意事项：
+> `prod` 的 `memory_limit` / `request_terminate_timeout` 同时出现在
+> `php.ini.prod` 与 `www.conf.prod` 中，两处需保持一致：php-fpm 池里的
+> `php_admin_value[memory_limit]` 优先级更高，会覆盖 php.ini。
 
-- `LOGROOT`：slowlog 写入容器内的 `/var/log/php/`，compose 会把 `.env` 中的 `LOGROOT`
-  挂载到该目录，请确保其指向存在的宿主机目录，否则 php-fpm 因无法创建 slowlog 会启动失败。
-- 生产环境 `opcache.validate_timestamps = 0`，发布新代码后需要重载 php-fpm：
+切换环境：重新执行 `./init.sh` 并选择对应环境。
 
-        docker-compose exec php7-fpm kill -USR2 1
+## 备注与常见坑
 
-- php-fpm 需监听 `0.0.0.0:9000`（已在 `www.conf.base` 中设置）：nginx 是独立容器，
-  监听 `127.0.0.1` 会导致访问 PHP 时 nginx 返回 502 Bad Gateway。
+- **`LOGROOT` 必须存在**：`www.conf` 的 `slowlog` 写入容器内 `/var/log/php/`（对应 `.env` 的 `LOGROOT`），
+  目录不存在会导致 php-fpm 启动失败。
+- **php-fpm 必须监听 `0.0.0.0:9000`**：nginx 与 php-fpm 是不同容器，
+  监听 `127.0.0.1` 会让 nginx 连不进去并返回 502。
+  注意官方 php-fpm 镜像内置的 `/usr/local/etc/php-fpm.d/zz-docker.conf` 里有 `listen = 9000`，
+  且按文件名排序**晚于** `www.conf`，会覆盖 `www.conf` 中的 `listen` 取值 —— 排查 `listen` 问题时别只看 `www.conf`。
+- **生产环境 `opcache.validate_timestamps = 0`**：发布新代码后需重载 php-fpm：
 
+  ```bash
+  docker compose exec php8-fpm kill -USR2 1
+  ```
 
+- `nginx.conf` 中 `client_max_body_size` 为 164M，与 `php.ini.base` 的
+  `post_max_size` / `upload_max_filesize`（1024M）配套，用于大文件上传与数据库导入。
+- 容器内网站根目录为 `/www`。
+
+## 从 MySQL 迁移到 PostgreSQL
+
+本仓库当前默认栈为 PostgreSQL。若从旧的 MySQL 版本迁移上来：
+
+1. `.env` 中的 `MYSQLDATA` / `MYSQLPORT` / `MYSQLPASWD` 已不再需要（`init.sh` 默认不生成 mysql 服务）。
+2. 需要保留 MySQL 时，在 `init.sh` 的「启用 mysql ?」处选 `y`，或在 `docker-compose.yml.sample`
+   中取消 mysql 段的注释。
+3. Dockerfile 同时保留 `pdo_mysql` 与 `pdo_pgsql`，PHP 侧两者都可用。

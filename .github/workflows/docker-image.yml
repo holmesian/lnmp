@@ -1,10 +1,14 @@
 name: Docker Image CI
 
+# 备用构建通道：把 php*-fpm 镜像推到 Docker Hub（holmesian/php<版本>-fpm）。
+# GitHub runner 为 linux/amd64，故此处产出的是 amd64 镜像；
+# arm64 镜像请在 arm64 机器上执行 `docker compose build`，
+# 或在 CNB 流水线里用 BUILD_PLATFORMS=linux/amd64,linux/arm64 ./build.sh 构建多架构 manifest。
 on:
   push:
-    branches: [ master ]
+    branches: [ main, master ]
   pull_request:
-    branches: [ master ]
+    branches: [ main, master ]
 
 jobs:
 
@@ -12,25 +16,22 @@ jobs:
 
     runs-on: ubuntu-latest
 
+    strategy:
+      matrix:
+        # 目录名 -> Docker Hub 仓库名（php5-fpm -> holmesian/php5-fpm）
+        dir: [ php5-fpm, php7-fpm, php8-fpm ]
+
     steps:
       - name: Checkout source
-        uses: actions/checkout@v1
+        uses: actions/checkout@v4
+
       - name: Docker login
         run: docker login -u holmesian -p ${{ secrets.DOCKER_HUB_PWD }}
-        
 
-      - name: build php7-fpm
+      - name: Build and push ${{ matrix.dir }}
         run: |
-          docker pull holmesian/php7-fpm:latest
-          docker build --cache-from=holmesian/php7-fpm:stable -t holmesian/php7-fpm:latest ./php7-fpm
-          docker push holmesian/php7-fpm:latest
-          docker build --cache-from=holmesian/php7-fpm:stable -t holmesian/php7-fpm:xdebug ./php7-fpm/ -f ./php7-fpm/Dockerfile-with-xdebug
-          docker push holmesian/php7-fpm:xdebug
-
-      - name: build php8-arm
-        run: |
-          docker pull holmesian/php8-fpm-arm:latest
-          docker build --cache-from=holmesian/php8-fpm-arm:latest -t holmesian/php8-fpm-arm:latest ./php8-arm
-          docker push holmesian/php8-fpm-arm:latest
-         
-      
+          set -euo pipefail
+          IMAGE="holmesian/${{ matrix.dir }}:latest"
+          docker pull "${IMAGE}" || true
+          docker build --cache-from "${IMAGE}" -t "${IMAGE}" "./${{ matrix.dir }}"
+          docker push "${IMAGE}"

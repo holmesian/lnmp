@@ -1,7 +1,12 @@
 # docker-compose.yml 源模板（由 init.sh 参考生成 docker-compose.yml）
-# 直接复制为 docker-compose.yml 亦可，需配合 .env 使用。
-# 变量说明见 .env.sample；php-fpm 镜像默认使用 holmesian/* 公共镜像，
-# 在 CNB 流水线中由 build.sh 构建推送时会被替换为 ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:php<版本>。
+#
+# 直接复制为 docker-compose.yml 亦可，需配合 .env 使用；变量说明见 .env.sample。
+#
+# 默认栈: nginx + php8-fpm + postgresql + redis（mysql 为可选组件，已注释在文末）
+# php-fpm 镜像默认使用 holmesian/* 公共镜像，并带 build 上下文，
+# 因此 `docker compose up -d --build` 会按当前架构（含 Apple Silicon arm64）本地构建。
+# 在 CNB 流水线中由 build.sh 构建推送后，镜像地址为
+# ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:php8。
 version: "3"
 services:
     nginx:
@@ -24,10 +29,13 @@ services:
         networks:
           - default
 
-    php-fpm:
-        image: holmesian/php7-fpm:latest
-        container_name: php-fpm
-        hostname: php-fpm
+    php8-fpm:
+        # 本地自建镜像建议用 PHP8_IMAGE 指定独立标签（如 holmesian/php8-fpm:arm64）
+        image: ${PHP8_IMAGE:-holmesian/php8-fpm:latest}
+        build:
+          context: ./php8-fpm
+        container_name: php8-fpm
+        hostname: php8-fpm
         env_file:
           - .env
         volumes:
@@ -41,25 +49,11 @@ services:
         cap_add:
           - SYS_PTRACE
         networks:
-          - default
-
-    mysql:
-        image: mysql:5
-        container_name: mysql
-        hostname: mysql
-        env_file:
-          - .env
-        volumes:
-          - ${MYSQLDATA}:/var/lib/mysql/:rw
-          - ./etc/my.cnf:/etc/mysql/mysql.conf.d/my.cnf:rw
-        ports:
-          - "${MYSQLPORT:-3306}:3306"
-        restart: always
-        environment:
-          MYSQL_ROOT_PASSWORD: ${MYSQLPASWD:-123456}
-          TZ: "Asia/Shanghai"
-        networks:
-          - default
+          default:
+            aliases:
+              # 站点配置里沿用 fastcgi_pass php-fpm:9000 即可，切换 PHP 版本无需改 nginx 配置
+              - php8-fpm
+              - php-fpm
 
     postgresql:
         image: postgres:16
@@ -71,16 +65,17 @@ services:
           - ${PGDATA}:/var/lib/postgresql/data/:rw
           - ./etc/postgresql.conf:/etc/postgresql/postgresql.conf:ro
         ports:
-          - "5432:5432"
+          - "${PGPORT:-5432}:5432"
         restart: always
         environment:
           POSTGRES_PASSWORD: ${PGPASWD:-123456}
+          POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
           TZ: "Asia/Shanghai"
         networks:
           - default
 
     redis_db:
-        image: redis:6-alpine
+        image: redis:7-alpine
         container_name: redis_db
         hostname: redis_db
         ports:
@@ -90,6 +85,25 @@ services:
           TZ: "Asia/Shanghai"
         networks:
           - default
+
+    # ---------- 可选组件：mysql（默认不启用，取消注释即可） ----------
+    # mysql:
+    #     image: mysql:8.0
+    #     container_name: mysql
+    #     hostname: mysql
+    #     env_file:
+    #       - .env
+    #     volumes:
+    #       - ${MYSQLDATA}:/var/lib/mysql/:rw
+    #       - ./etc/my.cnf:/etc/mysql/conf.d/my.cnf:ro
+    #     ports:
+    #       - "${MYSQLPORT:-3306}:3306"
+    #     restart: always
+    #     environment:
+    #       MYSQL_ROOT_PASSWORD: ${MYSQLPASWD:-123456}
+    #       TZ: "Asia/Shanghai"
+    #     networks:
+    #       - default
 
 networks:
   default:
