@@ -2,12 +2,17 @@
 #
 # LNMP 交互式环境生成器
 #
-# 根据系统架构与用户选择（启用的组件、开发/生产环境），
+# 根据系统架构与用户选择（启用的 PHP 版本、组件、开发/生产环境），
 # 生成 docker-compose.yml 以及 nginx / php-fpm / mysql / postgresql 的配置文件，
 # 便于不同环境快速拉起一套 LNMP 栈。
 #
 # 用法:
 #   ./init.sh
+#
+# 说明:
+#   - 本仓库为【单分支统一】结构：php8-fpm 目录同时用于 amd64 / arm64，
+#     构建时的目标架构由 build.sh 按当前机器架构决定。
+#   - 默认栈为 nginx + php8-fpm + postgresql + redis（mysql 为可选组件，默认关闭）。
 #
 set -euo pipefail
 
@@ -36,31 +41,34 @@ else
   echo "未检测到 CNB 环境变量，php-fpm 默认使用 holmesian/* 公共镜像"
 fi
 
-# 根据版本返回 php-fpm 镜像
-php_image() {
+# 返回 php-fpm 镜像【在 compose 中的表达式】（延迟到 compose 读取 .env 时求值，
+# 这样 .env 里的 PHP5_IMAGE / PHP7_IMAGE / PHP8_IMAGE 才会生效）。
+# 用途：本地 arm64 自建镜像单独打标签（如 holmesian/php8-fpm:arm64），
+# 避免与 Docker Hub 上 amd64 的 holmesian/php8-fpm:latest 混淆。
+php_image_expr() {
   local ver="$1"
   if [ -n "$REG_PREFIX" ]; then
-    echo "${REG_PREFIX}:php${ver}"
+    printf '${PHP%s_IMAGE:-%s:php%s}' "$ver" "$REG_PREFIX" "$ver"
   else
-    echo "holmesian/php${ver}-fpm:latest"
+    printf '${PHP%s_IMAGE:-holmesian/php%s-fpm:latest}' "$ver" "$ver"
   fi
 }
 
-# 根据版本返回本地构建目录（main 上为 php8-fpm，arm 分支上为 php8-arm）
+# 根据版本返回本地构建目录（单分支统一后 php8 只有一个目录）
 php_build_dir() {
   case "$1" in
     5) echo "php5-fpm" ;;
     7) echo "php7-fpm" ;;
-    8) [ -d php8-fpm ] && echo "php8-fpm" || echo "php8-arm" ;;
+    8) echo "php8-fpm" ;;
   esac
 }
 
 # ---------- 3. 选择 PHP 版本 ----------
 echo
-echo "请选择要启用的 PHP 版本（可多选，逗号分隔，例如 5,7,8；默认 7）:"
+echo "请选择要启用的 PHP 版本（可多选，逗号分隔，例如 7,8；默认 8）:"
 echo "  5) php5-fpm   7) php7-fpm   8) php8-fpm"
 read -r -p "PHP 版本: " PHP_INPUT
-PHP_INPUT="${PHP_INPUT:-7}"
+PHP_INPUT="${PHP_INPUT:-8}"
 PHP_SEL=()
 IFS=',' read -ra _TMP <<< "$PHP_INPUT"
 for v in "${_TMP[@]}"; do
@@ -72,11 +80,12 @@ for v in "${_TMP[@]}"; do
     *) echo "  跳过未知版本: $v" ;;
   esac
 done
-[ ${#PHP_SEL[@]} -eq 0 ] && PHP_SEL=("7")
+[ ${#PHP_SEL[@]} -eq 0 ] && PHP_SEL=("8")
 PRIMARY_PHP="php${PHP_SEL[0]}-fpm"
 echo "已选 PHP 版本: ${PHP_SEL[*]}  (主版本: ${PRIMARY_PHP})"
 
 # ---------- 4. 选择组件 ----------
+# confirm(): 用法 confirm "提示" <默认值 y|n>
 confirm() {
   local prompt="$1" default="$2" resp
   read -r -p "$prompt" resp
@@ -90,7 +99,8 @@ confirm() {
 echo
 NGINX="" MYSQL="" PG="" REDIS=""
 confirm "启用 nginx ？ [Y/n]: " y && NGINX=1
-confirm "启用 mysql ？ [Y/n]: " y && MYSQL=1
+# mysql 为可选组件，默认关闭（当前默认栈使用 postgresql）
+confirm "启用 mysql ？（可选，默认否） [y/N]: " n && MYSQL=1
 confirm "启用 postgresql ？ [Y/n]: " y && PG=1
 confirm "启用 redis ？ [Y/n]: " y && REDIS=1
 
@@ -137,11 +147,30 @@ fi
 
 # php-fpm (每个选中版本一个服务)
 for v in "${PHP_SEL[@]}"; do
-  img="$(php_image "$v")"
+  img_expr="$(php_image_expr "$v")"
   svc="php${v}-fpm"
+  bdir="$(php_build_dir "$v")"
+  # 主版本额外挂 php-fpm 别名：站点配置里沿用 fastcgi_pass php-fpm:9000 即可，
+  # 切换 PHP 版本时无需改动任何 nginx 配置
+  if [ "$svc" = "$PRIMARY_PHP" ]; then
+    aliases="              - ${svc}
+              - php-fpm"
+  else
+    aliases="              - ${svc}"
+  fi
 cat >> "$OUT" <<EOF
     ${svc}:
-        image: ${img}
+        image: ${img_expr}
+EOF
+  # 本地（非 CNB 制品库场景）附带 build 上下文：
+  # docker compose up -d --build 即可按当前架构（含 Apple Silicon arm64）本地构建
+  if [ -z "$REG_PREFIX" ] && [ -d "$bdir" ]; then
+cat >> "$OUT" <<EOF
+        build:
+          context: ./${bdir}
+EOF
+  fi
+cat >> "$OUT" <<EOF
         container_name: ${svc}
         hostname: ${svc}
         env_file:
@@ -157,22 +186,24 @@ cat >> "$OUT" <<EOF
         cap_add:
           - SYS_PTRACE
         networks:
-          - default
+          default:
+            aliases:
+${aliases}
 EOF
 done
 
-# mysql
+# mysql (可选组件，默认关闭)
 if [ -n "$MYSQL" ]; then
 cat >> "$OUT" <<'EOF'
     mysql:
-        image: mysql:5
+        image: mysql:8.0
         container_name: mysql
         hostname: mysql
         env_file:
           - .env
         volumes:
           - ${MYSQLDATA}:/var/lib/mysql/:rw
-          - ./etc/my.cnf:/etc/mysql/mysql.conf.d/my.cnf:rw
+          - ./etc/my.cnf:/etc/mysql/conf.d/my.cnf:ro
 EOF
   [ "$ENV" = "dev" ] && cat >> "$OUT" <<'EOF'
         ports:
@@ -203,12 +234,13 @@ cat >> "$OUT" <<'EOF'
 EOF
   [ "$ENV" = "dev" ] && cat >> "$OUT" <<'EOF'
         ports:
-          - "5432:5432"
+          - "${PGPORT:-5432}:5432"
 EOF
 cat >> "$OUT" <<'EOF'
         restart: always
         environment:
           POSTGRES_PASSWORD: ${PGPASWD:-123456}
+          POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
           TZ: "Asia/Shanghai"
         networks:
           - default
@@ -219,7 +251,7 @@ fi
 if [ -n "$REDIS" ]; then
 cat >> "$OUT" <<'EOF'
     redis_db:
-        image: redis:6-alpine
+        image: redis:7-alpine
         container_name: redis_db
         hostname: redis_db
         restart: always
@@ -248,7 +280,8 @@ EOF
 # ---------- 7. 生成配置文件 ----------
 mkdir -p etc/nginx/conf.d etc/php/php-fpm.d
 
-# nginx 站点配置（始终重新生成）
+# nginx 默认站点（始终重新生成；站点配置 ty.conf / typecho.conf 由版本管理，不受影响）
+# fastcgi_pass 固定用 php-fpm 别名，PHP 版本切换无需改站点配置
 cat > etc/nginx/conf.d/default.conf <<EOF
 server {
     listen 80;
@@ -261,7 +294,7 @@ server {
     }
 
     location ~* \.php\$ {
-        fastcgi_pass ${PRIMARY_PHP}:9000;
+        fastcgi_pass php-fpm:9000;
         include fastcgi_params;
         fastcgi_index index.php;
     }
@@ -270,6 +303,7 @@ EOF
 
 # postgresql 配置（始终重新生成）
 {
+  echo "# 由 init.sh 自动生成，请勿手动修改"
   echo "listen_addresses = '*'"
   echo "port = 5432"
   echo "max_connections = 100"
@@ -310,9 +344,9 @@ gen_from_env() {
 gen_from_env etc/php/php.ini.base "etc/php/php.ini.${ENV}" etc/php/php.ini
 gen_from_env etc/php/php-fpm.d/www.conf.base "etc/php/php-fpm.d/www.conf.${ENV}" etc/php/php-fpm.d/www.conf
 echo "已按 ${ENV} 环境生成 etc/php/php.ini 与 etc/php/php-fpm.d/www.conf"
-if [ ! -f etc/my.cnf ]; then
-  cp /dev/null etc/my.cnf 2>/dev/null || true
-  echo "请补充 etc/my.cnf（可参考 docker-compose.yml.sample 中的说明）"
+
+if [ -n "$MYSQL" ] && [ ! -f etc/my.cnf ]; then
+  echo "提示: 已启用 mysql，但缺少 etc/my.cnf（挂载到 /etc/mysql/conf.d/my.cnf），可按需补充"
 fi
 
 # .env
@@ -328,14 +362,16 @@ echo "已生成: docker-compose.yml (环境=$ENV, 架构=$PLATFORM)"
 echo "已选 PHP: ${PHP_SEL[*]}  主服务: ${PRIMARY_PHP}"
 echo "组件: nginx=${NGINX:-否} mysql=${MYSQL:-否} postgresql=${PG:-否} redis=${REDIS:-否}"
 echo "=================================================="
+echo "启动命令: docker compose up -d"
 if [ -n "$REG_PREFIX" ]; then
-  echo "构建并推送 php-fpm 镜像到 CNB 制品库:"
+  echo
+  echo "php-fpm 使用 CNB 制品库镜像，请先构建并推送:"
   for v in "${PHP_SEL[@]}"; do
     echo "  ./build.sh $(php_build_dir "$v") php${v}"
   done
 else
-  echo "php-fpm 使用 holmesian/* 公共镜像，可直接启动；"
-  echo "如需推送到自己的 CNB 制品库，在 CNB 流水线中运行 ./build.sh <目录> <版本> 即可。"
+  echo "本地使用 docker-compose 的 build 段落按当前架构构建（Apple Silicon 为 arm64）；"
+  echo "如需推送到 CNB 制品库，在 CNB 流水线中运行 ./build.sh 即可。"
 fi
 echo
-echo "启动命令: docker-compose up -d"
+echo "切换运行环境（dev <-> prod）重新执行 ./init.sh 并选择对应环境即可。"

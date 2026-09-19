@@ -3,15 +3,21 @@
 # 构建 php-fpm 镜像并推送到 CNB 制品库
 #
 # 用法:
-#   ./build.sh                 # 构建当前架构下的【全部】 php*-fpm 镜像并推送
-#   ./build.sh <目录>           # 仅构建指定目录（镜像 tag 由目录名推导，如 php7-fpm -> php7）
-#   ./build.sh <目录> [tag]     # 指定目录并显式指定 tag
+#   ./build.sh                      # 构建当前架构下的【全部】 php*-fpm 镜像并推送
+#   ./build.sh <目录>                # 仅构建指定目录（镜像 tag 由目录名推导，如 php7-fpm -> php7）
+#   ./build.sh <目录> [tag]          # 指定目录并显式指定 tag
 #
 # 镜像地址: ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:<tag>
-#   - 默认 tag 由目录名推导：php5-fpm -> php5，php7-fpm -> php7，php8-fpm/php8-arm -> php8
+#   - 默认 tag 由目录名推导：php5-fpm -> php5，php7-fpm -> php7，php8-fpm -> php8
 #
-# 说明:
-#   - 默认分支 main 构建 linux/amd64 镜像；arm 分支构建 linux/arm64 镜像。
+# 目标架构:
+#   - 默认取【当前机器架构】(uname -m)，不再按分支区分 —— 本仓库为单分支统一结构。
+#   - 跨架构构建可用环境变量覆盖：
+#       BUILD_PLATFORM=linux/amd64                        # 单个平台
+#       BUILD_PLATFORMS=linux/amd64,linux/arm64           # 多平台（buildx 多架构 manifest）
+#   - 请求平台与宿主架构不一致（或指定了多平台）时自动走 docker buildx。
+#
+# 认证:
 #   - 在 CNB 流水线中无需手动 docker login，内置凭据会自动认证到 CNB 制品库；
 #     本地手动构建时可设置 CNB_TOKEN / CNB_TOKEN_USER_NAME 进行登录。
 #
@@ -21,15 +27,33 @@ set -euo pipefail
 REGISTRY="${CNB_DOCKER_REGISTRY:?未设置 CNB_DOCKER_REGISTRY 环境变量}"
 REPO="${CNB_REPO_SLUG_LOWERCASE:?未设置 CNB_REPO_SLUG_LOWERCASE 环境变量}"
 
-# ---------- 根据分支决定目标架构 ----------
-# CNB 流水线内置 CNB_BRANCH；本地回退到 git 分支或当前机器架构
-BRANCH="${CNB_BRANCH:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")}"
-case "${BRANCH}" in
-  arm*|ARM*) PLATFORM="linux/arm64" ;;
-  *)         PLATFORM="linux/amd64" ;;
+# ---------- 目标架构：按当前机器架构决定，允许环境变量覆盖 ----------
+HOST_RAW="$(uname -m)"
+case "${HOST_RAW}" in
+  aarch64|arm64) HOST_ARCH="arm64" ;;
+  x86_64|amd64)  HOST_ARCH="amd64" ;;
+  *)             HOST_ARCH="amd64" ;;
 esac
-# 允许通过环境变量覆盖目标架构
-PLATFORM="${BUILD_PLATFORM:-${PLATFORM}}"
+
+# 优先级: BUILD_PLATFORMS > BUILD_PLATFORM > 当前机器架构
+if [ -n "${BUILD_PLATFORMS:-}" ]; then
+  PLATFORMS="${BUILD_PLATFORMS}"
+elif [ -n "${BUILD_PLATFORM:-}" ]; then
+  PLATFORMS="${BUILD_PLATFORM}"
+else
+  PLATFORMS="linux/${HOST_ARCH}"
+fi
+
+# 判断是否需要 buildx（多平台，或请求平台与宿主架构不一致）
+NEED_BUILDX=0
+case "${PLATFORMS}" in
+  *,*) NEED_BUILDX=1 ;;
+esac
+if [ "${NEED_BUILDX}" -eq 0 ] && ! printf '%s' "${PLATFORMS}" | tr -d ' ' | grep -q "${HOST_ARCH}"; then
+  NEED_BUILDX=1
+fi
+
+echo "宿主架构: ${HOST_RAW} (${HOST_ARCH})   目标平台: ${PLATFORMS}"
 
 # ---------- 登录 CNB 制品库 ----------
 # CNB 流水线内置凭据可免登录；本地手动构建时通过令牌登录
@@ -39,10 +63,9 @@ if [ -n "${CNB_TOKEN:-}" ] && [ -n "${CNB_TOKEN_USER_NAME:-}" ]; then
 fi
 
 # ---------- 由目录名推导镜像 tag ----------
-# php5-fpm -> php5 ; php7-fpm -> php7 ; php8-fpm -> php8 ; php8-arm -> php8
+# php5-fpm -> php5 ; php7-fpm -> php7 ; php8-fpm -> php8
 tag_from_dir() {
   local d="${1%-fpm}"   # 去掉 -fpm
-  d="${d%-arm}"         # 去掉 -arm
   echo "${d}"
 }
 
@@ -61,11 +84,15 @@ build_one() {
 
   echo
   echo "==> [${CONTEXT_DIR}] 构建 ${IMAGE}"
-  echo "==> 目标架构: ${PLATFORM} (分支: ${BRANCH:-未知})"
+  echo "==> 目标平台: ${PLATFORMS}"
 
-  if [ -n "${BUILD_PLATFORM:-}" ] && docker buildx version >/dev/null 2>&1; then
+  if [ "${NEED_BUILDX}" -eq 1 ]; then
+    if ! docker buildx version >/dev/null 2>&1; then
+      echo "错误: 需要 buildx 才能构建 ${PLATFORMS}，当前环境不可用" >&2
+      exit 1
+    fi
     docker buildx build \
-      --platform "${BUILD_PLATFORM}" \
+      --platform "${PLATFORMS}" \
       --file "${DOCKERFILE}" \
       --tag "${IMAGE}" \
       --push \
@@ -81,7 +108,7 @@ build_one() {
 if [ $# -ge 1 ]; then
   build_one "$1" "${2:-}"
 else
-  echo "==> 未指定目录，构建当前架构(${PLATFORM})下的全部 php-fpm 镜像"
+  echo "==> 未指定目录，构建 ${PLATFORMS} 下的全部 php-fpm 镜像"
   shopt -s nullglob
   DIRS=( php*/ )
   shopt -u nullglob

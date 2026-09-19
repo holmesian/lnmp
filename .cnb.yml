@@ -1,23 +1,18 @@
 # CNB 云原生构建配置
-# push 到对应分支时，构建该分支架构的 php-fpm 镜像并推送到 CNB 制品库。
-# master 分支构建 linux/amd64，arm 分支构建 linux/arm64（由 build.sh 自动识别）。
+#
+# 【单分支统一】结构：php8-fpm 目录同时服务 amd64 / arm64，
+# 目标架构由 build.sh 按流水线机器架构（uname -m）自动识别，不再按分支区分。
+#
+# 需要额外/多架构时，在 script 里显式覆盖环境变量，例如：
+#   - BUILD_PLATFORM=linux/amd64 ./build.sh
+#   - BUILD_PLATFORMS=linux/amd64,linux/arm64 ./build.sh   # 多架构 manifest，自动走 buildx
 
 main:
   push:
     - services:
         - docker
       stages:
-        - name: 构建并推送 php-fpm 镜像 (amd64)
-          script:
-            - chmod +x build.sh
-            - ./build.sh
-
-arm:
-  push:
-    - services:
-        - docker
-      stages:
-        - name: 构建并推送 php-fpm 镜像 (arm64)
+        - name: 构建并推送 php-fpm 镜像
           script:
             - chmod +x build.sh
             - ./build.sh
