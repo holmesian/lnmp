@@ -13,10 +13,14 @@ log_errors = On
 error_log = /var/log/php/php_errors.log
 html_errors = Off
 
-; ---------- 资源限制：收紧，防止异常请求拖垮服务 ----------
-memory_limit = 128M
-max_execution_time = 600
-max_input_time = 610
+; ---------- 资源限制 ----------
+; 取值沿用原实跑环境（大内存 + 长耗时任务：报表导出、批量入库、AI 分析）
+; 注意：php-fpm 侧有同名 php_admin_value[memory_limit]，改这里需同步改
+;       etc/php/php-fpm.d/www.conf.prod
+; 注意：request_terminate_timeout 必须大于 max_execution_time，否则长任务会被 worker 提前 kill
+memory_limit = 1026M
+max_execution_time = 1200
+max_input_time = 1024
 zend.assertions = -1
 zend.exception_ignore_args = On
 mysqlnd.collect_memory_statistics = Off
