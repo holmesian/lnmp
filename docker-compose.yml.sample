@@ -7,7 +7,6 @@
 # 因此 `docker compose up -d --build` 会按当前架构（含 Apple Silicon arm64）本地构建。
 # 在 CNB 流水线中由 build.sh 构建推送后，镜像地址为
 # ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:php8。
-version: "3"
 services:
     nginx:
         image: nginx:stable-alpine

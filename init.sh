@@ -116,7 +116,6 @@ OUT="docker-compose.yml"
 {
   echo "# 由 init.sh 自动生成，已加入 .gitignore，请勿手动修改"
   echo "# 架构: $PLATFORM   环境: $ENV   主 PHP: ${PRIMARY_PHP}"
-  echo "version: \"3\""
   echo "services:"
 } > "$OUT"
 
@@ -295,26 +294,15 @@ EOF
 # ---------- 7. 生成配置文件 ----------
 mkdir -p etc/nginx/conf.d etc/php/php-fpm.d
 
-# nginx 默认站点（始终重新生成；站点配置 ty.conf / typecho.conf 由版本管理，不受影响）
-# fastcgi_pass 固定用 php-fpm 别名，PHP 版本切换无需改站点配置
-cat > etc/nginx/conf.d/default.conf <<EOF
-server {
-    listen 80;
-    server_name _;
-    root /www;
-    index index.php index.html index.htm;
-
-    location / {
-        try_files \$uri \$uri/ /index.php\$is_args\$args;
-    }
-
-    location ~* \.php\$ {
-        fastcgi_pass php-fpm:9000;
-        include fastcgi_params;
-        fastcgi_index index.php;
-    }
-}
-EOF
+# 兜底默认站点定义在 etc/nginx/nginx.conf 里（server_name _ + try_files + php-fpm 别名），
+# 这里不再生成 conf.d/default.conf —— 两个 server_name _ 会触发 nginx 告警
+# conflicting server name "_" on 0.0.0.0:80, ignored。
+# 站点配置 ty.conf / typecho.conf 纳入版本管理，init.sh 不触碰。
+# 清理历史版本生成过的 default.conf（若存在）
+if [ -f etc/nginx/conf.d/default.conf ]; then
+  rm -f etc/nginx/conf.d/default.conf
+  echo "已移除历史生成的 etc/nginx/conf.d/default.conf（默认站点改由 nginx.conf 提供）"
+fi
 
 # postgresql 参数直接在 docker-compose.yml 中用 `command: -c xxx=yyy` 覆盖，
 # 不生成独立配置文件（详见 compose 中 postgresql 服务上的注释）

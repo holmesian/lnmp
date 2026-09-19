@@ -34,6 +34,9 @@ Apple Silicon 上 `docker compose up -d` 会用 compose 文件里的 `build:` �
 
 PHP 版本可通过 build arg 覆盖：`docker build --build-arg PHP_VERSION=8.2 ./php8-fpm`。
 
+Dockerfile 默认把 APT 源切到国内镜像（`mirrors.aliyun.com`），可用
+`--build-arg APT_MIRROR=deb.debian.org` 改回官方源。原因见「备注与常见坑」。
+
 ## 目录结构
 
 ```
@@ -51,9 +54,10 @@ etc/
 php5-fpm/ php7-fpm/ php8-fpm/     各版本镜像的 Dockerfile
 ```
 
-`init.sh` 的生成物（已加入 `.gitignore`）：`docker-compose.yml`、`etc/nginx/conf.d/default.conf`、
-`etc/php/php.ini`、`etc/php/php-fpm.d/www.conf`。
-站点配置 `etc/nginx/conf.d/*.conf`（如 `ty.conf`、`typecho.conf`）纳入版本管理，不会被覆盖。
+`init.sh` 的生成物（已加入 `.gitignore`）：`docker-compose.yml`、`etc/php/php.ini`、
+`etc/php/php-fpm.d/www.conf`。
+`etc/nginx/conf.d/*.conf` 站点配置（如 `ty.conf`、`typecho.conf`）纳入版本管理，不会被覆盖；
+兜底的默认站点（`server_name _`）直接写在 `etc/nginx/nginx.conf` 中。
 
 ## 关键设计
 
@@ -119,6 +123,12 @@ etc/php/php-fpm.d/www.conf.base + etc/php/php-fpm.d/www.conf.dev|prod -> etc/php
 
 ## 备注与常见坑
 
+- **构建卡在 `apt-get install` 不动 / 耗时几十分钟**：多半是官方 `deb.debian.org`
+  在部分网络下不可达或极慢（实测本机 5s 失败、国内镜像 0.3~0.8s）。
+  Dockerfile 里已默认切到 `mirrors.aliyun.com`，可用 `--build-arg APT_MIRROR=` 覆盖。
+  另注意 **Debian trixie（`php:8.4-fpm` 的基底）已改用 DEB822 格式**
+  `/etc/apt/sources.list.d/debian.sources`，老式 `/etc/apt/sources.list` 已不存在 ——
+  只 sed 后者会**静默不生效**，这是旧写法在新基底上失效的原因。
 - **PostgreSQL 参数用 `-c` 覆盖**：官方 `postgres` 镜像为源码构建（安装到 `/usr/local/pgsql`），
   并不读取 Debian 打包路径 `/etc/postgresql/postgresql.conf` —— 把配置文件挂到该路径**不会生效**。
   本项目通过 compose 里 `command: postgres -c key=value ...` 传入覆盖项，
