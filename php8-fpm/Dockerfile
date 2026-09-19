@@ -12,8 +12,17 @@ RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
 #RUN mv /etc/apt/sources.list /etc/apt/sources.list.bak && mv sources.list /etc/apt/
 
 # 国内网络增加下列
-# RUN sed -i "s@http://deb.debian.org@https://mirrors.aliyun.com@g" /etc/apt/sources.list \
-#     && sed -i "s@http://security.debian.org@https://mirrors.aliyun.com@g" /etc/apt/sources.list
+# 注意：Debian trixie（php:8.4 的基底）已改用 DEB822 格式
+# /etc/apt/sources.list.d/debian.sources，老式 /etc/apt/sources.list 已不存在，
+# 只 sed 后者会静默不生效 —— 之前注释里的写法对 trixie 是无效的。
+ARG APT_MIRROR=mirrors.aliyun.com
+RUN set -eux; \
+    for f in /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list; do \
+        [ -f "$f" ] || continue; \
+        sed -i "s|deb.debian.org|${APT_MIRROR}|g; s|security.debian.org|${APT_MIRROR}|g" "$f"; \
+        echo "==> 已切换 APT 源: $f -> ${APT_MIRROR}"; \
+    done; \
+    cat /etc/apt/sources.list.d/debian.sources 2>/dev/null || cat /etc/apt/sources.list 2>/dev/null || true
 
 #  更新安装依赖包和PHP核心拓展 remove zlibc
 RUN apt-get update  \

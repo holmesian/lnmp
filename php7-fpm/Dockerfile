@@ -7,8 +7,15 @@ LABEL maintainer="Holmesian <i@holmesian.org>"
 ENV TZ=Asia/Shanghai
 RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone 
 # 国内网络增加下列
-# RUN sed -i "s@http://deb.debian.org@https://mirrors.aliyun.com@g" /etc/apt/sources.list \
-#     && sed -i "s@http://security.debian.org@https://mirrors.aliyun.com@g" /etc/apt/sources.list
+# 默认切到国内镜像：部分网络下官方 deb.debian.org 不可达，apt 会长时间挂起。
+# 需要使用官方源: docker build --build-arg APT_MIRROR=deb.debian.org ./php7-fpm
+ARG APT_MIRROR=mirrors.aliyun.com
+RUN set -eux; \
+    for f in /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list; do \
+        [ -f "$f" ] || continue; \
+        sed -i "s|deb.debian.org|${APT_MIRROR}|g; s|security.debian.org|${APT_MIRROR}|g" "$f"; \
+        echo "==> 已切换 APT 源: $f -> ${APT_MIRROR}"; \
+    done
 
 # WORKDIR /www
 #COPY . .
