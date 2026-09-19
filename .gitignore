@@ -2,10 +2,14 @@
 *.bat
 mysql
 lnmp
-/etc/nginx/conf.d/*.conf
 
-# 由 init.sh 生成，不纳入版本管理
+# macOS 目录元数据
+.DS_Store
+
+# ---------- init.sh 生成物，不纳入版本管理 ----------
 /docker-compose.yml
+# 站点配置（ty.conf / typecho.conf 等）纳入版本管理，仅忽略自动生成的默认站点
+/etc/nginx/conf.d/default.conf
 etc/postgresql.conf
 etc/php/php.ini
 etc/php/php-fpm.d/www.conf

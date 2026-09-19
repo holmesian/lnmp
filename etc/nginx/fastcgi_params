@@ -30,3 +30,9 @@ fastcgi_param  SERVER_NAME        $server_name;
 
 # PHP only, required if PHP was built with --enable-force-cgi-redirect
 fastcgi_param  REDIRECT_STATUS    200;
+
+# ---------- FastCGI 缓冲调优 ----------
+# 响应头/大响应体走缓冲，避免大页面（报表、导出）被拆成大量小包
+fastcgi_buffer_size 128k;
+fastcgi_buffers 4 256k;
+fastcgi_busy_buffers_size 256k;
