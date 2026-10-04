@@ -93,6 +93,13 @@ services:
         environment:
           POSTGRES_PASSWORD: ${PGPASWD:-123456}
           POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+          # 关键：容器内 PGDATA 必须固定为挂载点 /var/lib/postgresql/data。
+          # 若把 .env 里的宿主 PGDATA 透传进容器，postgres 会直奔该路径建库，
+          # 数据落在容器可写层而非外置卷（重建容器即丢数据）。
+          PGDATA: /var/lib/postgresql/data
+          # 同理：容器内监听端口固定 5432，宿主端口由 ports 映射（${PGPORT}）决定。
+          # 若透传 PGPORT，服务端会改听该端口，而 ports 仍指向 5432，导致外部连不上。
+          PGPORT: "5432"
           TZ: "Asia/Shanghai"
         networks:
           - default
