@@ -26,7 +26,7 @@ RUN set -eux; \
 
 #  更新安装依赖包和PHP核心拓展 remove zlibc
 RUN apt-get update  \
-    && apt-get install -y --no-install-recommends git libbz2-dev libmagickwand-dev libmcrypt-dev zlib1g-dev libpq-dev libzip-dev libfreetype6-dev libjpeg62-turbo-dev libwebp-dev libjpeg-dev libpng-dev libicu-dev \
+    && apt-get install -y --no-install-recommends git libbz2-dev libmagickwand-dev libmcrypt-dev zlib1g-dev libpq-dev libzip-dev libfreetype6-dev libjpeg62-turbo-dev libwebp-dev libjpeg-dev libpng-dev libicu-dev poppler-utils \
     && cd /usr/local/bin/ \
     && apt-get upgrade -y \
     && docker-php-source extract \
@@ -42,7 +42,19 @@ RUN apt-get update  \
     && pecl install mongodb \
     && docker-php-ext-enable mongodb \
     && apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false \
-    && rm -r /var/lib/apt/lists/*
+    && rm -r /var/lib/apt/lists/* \
+    # 构建期自检（同 DataStation .cnb/Dockerfile ffmpeg「落位即判死」范式，EAS-4713）：pdftotext /
+    # pdftoppm 缺失对调用方不是构建期错误，而是运行期 command not found —— PHP 侧 PDF 附件分析会
+    # 静默退化 smalot 保底（server/utils/PdfParser.php 主路径 / Common/DocumentDeepParser.php 抽图）。
+    # 故此处判死，不留「镜像悄悄没装 poppler-utils」的窗口。EAS-7936。
+    && { pver="$(pdftotext -v 2>&1 | head -1)"; \
+         case "$pver" in \
+           "pdftotext version "*) echo "[build] pdftotext $(printf '%s' "$pver" | cut -d' ' -f3) 已就位" ;; \
+           *) echo "FATAL: poppler-utils 未装入 php8 镜像（apt 安装段失败或被 purge --auto-remove 误删）"; exit 1 ;; \
+         esac; } \
+    && command -v pdftoppm >/dev/null 2>&1 \
+       || { echo "FATAL: pdftoppm 未落入 php8 镜像（poppler-utils 未装全）"; exit 1; } \
+    && echo "[build] pdftoppm 已就位"
 
 # Donwload and install composer
 RUN curl -sSL "https://getcomposer.org/installer" | php \
