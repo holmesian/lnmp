@@ -22,6 +22,9 @@ RUN set -eux; \
 #RUN mv /etc/apt/sources.list /etc/apt/sources.list.bak && mv sources.list /etc/apt/
 
 #  更新安装依赖包和PHP核心拓展 remove zlibc
+# mcrypt / redis 走 get 直链装原钉版本（EAS-8371 ARM 交付时发现并修复）：版本 REST
+# 元数据已下线（redis-5.1.1 报 does not have REST info xml，amd64/arm64 两架构同败），
+# 但 tarball 直链仍可用；imagick 不钉版本（稳定通道 REST 正常，自动取兼容最新）。
 RUN sed -i '/debian-security/d' /etc/apt/sources.list \
     && echo 'APT::Get::AllowUnauthenticated "true";' > /etc/apt/apt.conf.d/99allow \
     && echo 'Acquire::AllowInsecureRepositories "true";' >> /etc/apt/apt.conf.d/99allow \
@@ -35,7 +38,7 @@ RUN sed -i '/debian-security/d' /etc/apt/sources.list \
     && docker-php-ext-configure zip \
     && docker-php-ext-configure opcache --enable-opcache \
     && docker-php-ext-install -j$(nproc) gd bcmath zip pdo_mysql pdo_pgsql pgsql opcache mysqli intl \
-    && pecl install imagick mcrypt-1.0.3 redis-5.1.1 \
+    && pecl install imagick https://pecl.php.net/get/mcrypt-1.0.3.tgz https://pecl.php.net/get/redis-5.1.1.tgz \
     && docker-php-ext-enable gd imagick mcrypt  redis \
     && apt-get upgrade -y --allow-unauthenticated \
     && apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false \
