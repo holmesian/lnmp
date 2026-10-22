@@ -54,6 +54,17 @@ php_image_expr() {
   fi
 }
 
+# 返回 postgresql 镜像【在 compose 中的表达式】：默认走本仓库 postgres16/ 构建推送的
+# docker.cnb.cool/doc5/lnmp:postgres16（见 build.sh；内置 pgvector + postgresql.conf，
+# EAS-8371 迁移），PG16_IMAGE 可覆盖。
+pg_image_expr() {
+  if [ -n "$REG_PREFIX" ]; then
+    printf '${PG16_IMAGE:-%s:postgres16}' "$REG_PREFIX"
+  else
+    printf '${PG16_IMAGE:-docker.cnb.cool/doc5/lnmp:postgres16}'
+  fi
+}
+
 # 根据版本返回本地构建目录（单分支统一后 php8 只有一个目录）
 php_build_dir() {
   case "$1" in
@@ -220,18 +231,32 @@ fi
 
 # postgresql
 if [ -n "$PG" ]; then
-cat >> "$OUT" <<'EOF'
+  pg_img_expr="$(pg_image_expr)"
+cat >> "$OUT" <<EOF
     postgresql:
-        image: postgres:16
+        image: ${pg_img_expr}
+EOF
+  # 本地（非 CNB 制品库场景）附带 build 上下文：
+  # docker compose up -d --build 即可按当前架构本地构建 postgres16 镜像
+  if [ -z "$REG_PREFIX" ] && [ -d "postgres16" ]; then
+cat >> "$OUT" <<EOF
+        build:
+          context: ./postgres16
+EOF
+  fi
+cat >> "$OUT" <<'EOF'
         container_name: postgresql
         hostname: postgresql
         env_file:
           - .env
         volumes:
           - ${PGDATA}:/var/lib/postgresql/data/:rw
-        # 通过 -c 在镜像默认配置之上做覆盖。
-        # 注意：不要把配置文件挂到 /etc/postgresql/postgresql.conf —— 官方 postgres 镜像
-        # 是源码构建（/usr/local/pgsql），不读 Debian 打包路径，那个挂载不会生效。
+        # 通过 -c 覆盖服务端参数。注意：command 会整体取代镜像 CMD（含内置的
+        # -c config_file），故下列 -c 即本栈最终生效值；单独 docker run 本镜像时
+        # 才走镜像内置 postgresql.conf。
+        # 注意：不要把配置文件挂到 /etc/postgresql/postgresql.conf —— 该路径的文件由
+        # 镜像构建期 COPY 写入（官方 postgres 镜像是源码构建 /usr/local/pgsql，不读
+        # Debian 打包路径，那个挂载不会生效），挂载只会把它盖掉。
         command:
           - postgres
           - -c
@@ -362,6 +387,9 @@ if [ -n "$REG_PREFIX" ]; then
   for v in "${PHP_SEL[@]}"; do
     echo "  ./build.sh $(php_build_dir "$v") php${v}"
   done
+  if [ -n "$PG" ]; then
+    echo "  ./build.sh postgres16 postgres16"
+  fi
 else
   echo "本地使用 docker-compose 的 build 段落按当前架构构建（Apple Silicon 为 arm64）；"
   echo "如需推送到 CNB 制品库，在 CNB 流水线中运行 ./build.sh 即可。"

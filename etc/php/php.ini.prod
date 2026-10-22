@@ -37,6 +37,9 @@ opcache.memory_consumption = 256
 opcache.interned_strings_buffer = 16
 opcache.max_accelerated_files = 20000
 opcache.huge_code_pages = 1
+; CLI 同样启用 OPcache：cron / console 等命令行入口省去每次全量重编
+; （代码发布走重载 php-fpm 口径，与 validate_timestamps=0 一致）。EAS-8371。
+opcache.enable_cli = 1
 
 ; ---------- 安全加固 ----------
 ; 限制 PHP 可访问目录（确认业务路径后再启用）

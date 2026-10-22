@@ -32,3 +32,6 @@ opcache.revalidate_freq = 0
 opcache.memory_consumption = 128
 opcache.interned_strings_buffer = 8
 opcache.max_accelerated_files = 10000
+; CLI 同样启用 OPcache：cron / console 等命令行入口每次执行都要重编全部脚本，
+; 启用后按 validate_timestamps 仍能即时看到代码改动（DataStation 同口径）。EAS-8371。
+opcache.enable_cli = 1

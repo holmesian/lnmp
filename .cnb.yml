@@ -12,7 +12,7 @@ main:
     - services:
         - docker
       stages:
-        - name: 构建并推送 php-fpm 镜像
+        - name: 构建并推送 php-fpm / postgres 镜像
           script:
             - chmod +x build.sh
             - ./build.sh
