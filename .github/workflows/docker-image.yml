@@ -22,10 +22,17 @@ jobs:
       - name: Docker login
         run: docker login -u holmesian -p ${{ secrets.DOCKER_HUB_PWD }}
 
+      # php5-fpm / php7-fpm 的 Dockerfile 会 COPY 仓库根的 build-php-src.sh
+      # （从官方源码重编译内核，打 PHP2Shell CVE-2026-109618/109619 补丁），
+      # 故这两者的构建上下文是仓库根，用 -f 指定各自 Dockerfile；其余还是目录本身。
       - name: Build and push ${{ matrix.dir }}
         run: |
           set -euo pipefail
           IMAGE="holmesian/${{ matrix.dir }}:latest"
+          case "${{ matrix.dir }}" in
+            php5-fpm|php7-fpm) CTX="." ;;
+            *)                 CTX="./${{ matrix.dir }}" ;;
+          esac
           docker pull "${IMAGE}" || true
-          docker build --cache-from "${IMAGE}" -t "${IMAGE}" "./${{ matrix.dir }}"
+          docker build --file "${{ matrix.dir }}/Dockerfile" --cache-from "${IMAGE}" -t "${IMAGE}" "${CTX}"
           docker push "${IMAGE}"

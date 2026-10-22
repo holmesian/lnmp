@@ -20,6 +20,11 @@
 #       BUILD_PLATFORMS=linux/amd64,linux/arm64           # 多平台（buildx 多架构 manifest）
 #   - 请求平台与宿主架构不一致（或指定了多平台）时自动走 docker buildx。
 #
+# 构建上下文:
+#   - php5-fpm / php7-fpm 的 Dockerfile 要用仓库根的 build-php-src.sh（自编译内核打
+#     CVE-2026-109618/109619 补丁），故对这两个目录的上下文上提到仓库根，用 -f 指定
+#     Dockerfile；其余目录（php8-fpm / postgres16）上下文即目录本身，与原先一致。
+#
 # 认证:
 #   - 在 CNB 流水线中无需手动 docker login，内置凭据会自动认证到 CNB 制品库；
 #     设置了 CNB_TOKEN / CNB_TOKEN_USER_NAME 时以该内置凭据登录（流水线路径，保持原样）。
@@ -27,6 +32,10 @@
 #     （用户名与内置凭据同口径取 cnb，可用 GIT_TOKEN_USER_NAME 覆盖）。
 #     两个令牌都在时 CNB_TOKEN 优先（流水线内置凭据路径不变）；只想要 gitTOKEN 时
 #     可 `env -u CNB_TOKEN -u CNB_TOKEN_USER_NAME gitTOKEN=<token> ./build.sh ...`。
+#
+# 环境变量 CNB_SKIP_DIRS（逗号分隔）可整体跳过已由其它 job 产出的目录，例如
+# .cnb.yml 把 php5/php7 与 php8/postgres 拆成两条 job 并行时：
+#   CNB_SKIP_DIRS=php5-fpm,php7-fpm ./build.sh    # 只构建 php8-fpm + postgres16
 #
 # 仓库地址覆盖:
 #   - 流水线内由 CNB 内置环境变量提供；在其它仓库的 CNB 开发环境里本地推送本仓库镜像时，
@@ -99,6 +108,7 @@ build_one() {
   local CONTEXT_DIR="$1"
   local TAG="${2:-}"
   local DOCKERFILE="${CONTEXT_DIR}/Dockerfile"
+  local CTX="."
 
   if [ ! -f "${DOCKERFILE}" ]; then
     echo "==> 跳过（无 Dockerfile）: ${CONTEXT_DIR}" >&2
@@ -107,8 +117,14 @@ build_one() {
   [ -z "${TAG}" ] && TAG="$(tag_from_dir "${CONTEXT_DIR}")"
   local IMAGE="${REGISTRY}/${REPO}:${TAG}"
 
+  # php5/php7 需要仓库根的 build-php-src.sh（Dockerfile 里 COPY 的），上下文只能是仓库根
+  case "${CONTEXT_DIR}" in
+    php5-fpm|php7-fpm) CTX="." ;;
+    *)                 CTX="${CONTEXT_DIR}" ;;
+  esac
+
   echo
-  echo "==> [${CONTEXT_DIR}] 构建 ${IMAGE}"
+  echo "==> [${CONTEXT_DIR}] 构建 ${IMAGE}（上下文 ${CTX}）"
   echo "==> 目标平台: ${PLATFORMS}"
 
   if [ "${NEED_BUILDX}" -eq 1 ]; then
@@ -121,9 +137,9 @@ build_one() {
       --file "${DOCKERFILE}" \
       --tag "${IMAGE}" \
       --push \
-      "${CONTEXT_DIR}"
+      "${CTX}"
   else
-    docker build --file "${DOCKERFILE}" --tag "${IMAGE}" "${CONTEXT_DIR}"
+    docker build --file "${DOCKERFILE}" --tag "${IMAGE}" "${CTX}"
     docker push "${IMAGE}"
   fi
   echo "==> 完成: ${IMAGE}"
@@ -141,6 +157,9 @@ else
   for d in "${DIRS[@]}"; do
     d="${d%/}"
     [ -f "${d}/Dockerfile" ] || continue
+    case ",${CNB_SKIP_DIRS:-}," in
+      *",${d},"*) echo "==> 按 CNB_SKIP_DIRS 跳过: ${d}" >&2; continue ;;
+    esac
     COUNT=$((COUNT + 1))
     build_one "${d}" ""
   done

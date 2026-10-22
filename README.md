@@ -76,6 +76,7 @@ composer.json 要求的 `ext-curl` / `ext-pdo_pgsql` 均已覆盖（构建期自
 
 ```bash
 ./build.sh                     # 当前架构的全部镜像（php*-fpm + postgres16），推到 CNB 制品库
+CNB_SKIP_DIRS=php5-fpm,php7-fpm ./build.sh   # 排除某些目录（.cnb.yml 用它把活拆到两条 job）
 ./build.sh php8-fpm php8       # 指定目录 / tag
 ./build.sh postgres16          # 只构建推送 postgres16（tag = 目录名）
 BUILD_PLATFORM=linux/amd64 ./build.sh                 # 强制平台（跨架构自动走 buildx）
@@ -91,8 +92,48 @@ gitTOKEN=<token> ./build.sh postgres16     # 推送到 docker.cnb.cool/doc5/lnmp
 在其它仓库的 CNB 开发环境里本地推送本仓库镜像时，用 `LNMP_REGISTRY` / `LNMP_REPO`
 显式指定目标（如 `LNMP_REPO=doc5/lnmp`），避免落到当前开发环境所属仓库名下。
 
-push 到 `main` 会由 `.cnb.yml` 自动构建推送全部镜像；`.github/workflows/docker-image.yml`
-是推 Docker Hub 的备用通道（仅 php*-fpm）。
+push 到 `main` 会由 `.cnb.yml` 自动构建推送全部镜像：php5/php7（要重编译内核，慢）
+与 php8/postgres16 分成两条 job 并行，各跑一次 `build.sh` 并用 `CNB_SKIP_DIRS` 互斥目录。
+`.github/workflows/docker-image.yml` 是推 Docker Hub 的备用通道（仅 php*-fpm）。
+
+php5 / php7 的构建上下文是**仓库根**（Dockerfile 要 `COPY build-php-src.sh`），手工构建时别漏：
+
+```bash
+docker build -f php7-fpm/Dockerfile -t php7 .     # 不是 ./php7-fpm
+```
+
+## 安全：PHP2Shell（CVE-2026-109618 / CVE-2026-109619）
+
+2026-10-21 PHP 官方披露两个 CVSS 9.2 的远程代码执行漏洞，成因都在 PHP 引擎的请求状态
+处理上（内存耗尽时半初始化的请求数据被当作有效数据清理；上一个请求的内部状态被同一
+worker 的下一个请求复用）。php-fpm 受影响，且**官方只为仍维护的版本发修复版**：
+5.6 / 7.4 早就 EOL，只能自己打补丁重编内核。
+
+本仓库的 `php5-fpm`（5.6.40）/ `php7-fpm`（7.4.33）镜像改成**从 php.net 官方源码重编译**：
+
+| 目录 | 内核版本 | 补丁来源 |
+|---|---|---|
+| `php5-fpm` | 5.6.40（官方末版） | 官方 7.4 补丁移植到 PHP7 之前的老引擎（非官方移植） |
+| `php7-fpm` | 7.4.33（官方末版） | PHP 官方补丁 `php-src@712e60f9ed` 原文 |
+
+补丁原文放在各自目录的 `patches/`，来源 <https://github.com/Qsnh/php2shell-fixed>；
+`build-php-src.sh` 会从 php.net 下载官方源码、校验 SHA256（与 php.net 公布值一致）、
+打补丁后按官方 docker-library 的 configure 参数重编，最后用同一份源码树编扩展。
+构建期两道校验：补丁未落地即失败、编出来的二进制版本/关键扩展不对即失败。
+
+`php8-fpm` 默认是 8.4，跟着官方修就行：用到 8.5.12+ / 8.4.27+ / 8.3.36+ / 8.2.35+
+才带修复（`docker build --build-arg PHP_VERSION=8.4 ./php8-fpm` 拉最新 8.4 即可）。
+
+**补丁带来的行为变化**（官方补丁同款，业务侧需知）：
+
+- 内存超限或分配溢出时，worker 直接 `_exit(1)`，不再走 Fatal error 流程：
+  `register_shutdown_function`、输出缓冲回调**不再执行**，错误只进 php-fpm 日志 ——
+  需要 `catch_workers_output = yes` 才看得到。FPM 会自动拉起新 worker，后续请求正常。
+  换句话说：以前靠 shutdown 回调做的兜底收尾（写崩溃日志、回滚事务、清理临时文件）
+  在这类错误上不会再跑，别把它当唯一保险。
+- `session.upload_progress` 功能被关闭。
+- 新增 `max_multipart_body_parts`，默认 `max_input_vars + max_file_uploads`，超出部分丢弃并告警。
+- multipart 分段头只保留 `Content-Disposition` / `Content-Type`，重复的忽略。
 
 ## 注意
 
@@ -115,7 +156,8 @@ push 到 `main` 会由 `.cnb.yml` 自动构建推送全部镜像；`.github/work
 init.sh / build.sh / docker-compose.yml.sample    生成器、镜像构建、compose 模板
 etc/nginx/                                        nginx 主配置 + conf.d 站点
 etc/php/                                          php.ini 与 www.conf 的 base/dev/prod 模板
-php5-fpm/  php7-fpm/  php8-fpm/                   各版本 Dockerfile
+php5-fpm/  php7-fpm/  php8-fpm/                   各版本 Dockerfile（php5/php7 含 patches/，内核源码重编译）
+build-php-src.sh                                  php5/php7 的内核编译脚本（官方源码 + CVE-2026 补丁）
 postgres16/                                       postgres 镜像（Dockerfile + postgresql.conf，EAS-8371 迁移）
 ```
 
