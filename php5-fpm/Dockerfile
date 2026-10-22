@@ -29,8 +29,10 @@ RUN sed -i "s@http://deb.debian.org@http://archive.debian.org@g" /etc/apt/source
     && sed -i "s@http://security.debian.org@http://archive.debian.org@g" /etc/apt/sources.list \
     && sed -i "s@stretch-updates@stretch@g" /etc/apt/sources.list
 
+# 构建上下文是仓库根（build.sh 把 php5-fpm/php7-fpm 的上下文上提到根，为了取根目录的
+# build-php-src.sh），故补丁路径要带目录前缀，写成 patches/ 会指向仓库根下不存在的目录。
 COPY build-php-src.sh /tmp/build-php-src.sh
-COPY patches/php-5.6.40-CVE-2026-109618-109619.patch /tmp/
+COPY php5-fpm/patches/php-5.6.40-CVE-2026-109618-109619.patch /tmp/
 
 # 重编译内核（约 10 分钟）。补丁移植说明：5.x 是 PHP7 之前的老引擎，字符串拼接溢出在
 # Zend/zend_operators.c 的 concat_function 而非 VM 内联，故无需重新生成 zend_vm_execute.h；

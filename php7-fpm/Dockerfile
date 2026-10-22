@@ -33,8 +33,9 @@ RUN set -eux; \
 #   - 新增 max_multipart_body_parts（默认 max_input_vars + max_file_uploads）
 #   - multipart 分段头只保留 Content-Disposition / Content-Type
 # ---------------------------------------------------------------------------
+# 构建上下文是仓库根（见 build.sh），故补丁路径带目录前缀
 COPY build-php-src.sh /tmp/build-php-src.sh
-COPY patches/php-7.4.33-CVE-2026-109618-109619-official-712e60f9ed.patch /tmp/
+COPY php7-fpm/patches/php-7.4.33-CVE-2026-109618-109619-official-712e60f9ed.patch /tmp/
 
 RUN bash /tmp/build-php-src.sh 7.4.33 /tmp/php-7.4.33-CVE-2026-109618-109619-official-712e60f9ed.patch \
       924846abf93bc613815c55dd3f5809377813ac62a9ec4eb3778675b82a27b927 \
