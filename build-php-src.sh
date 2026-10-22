@@ -24,13 +24,22 @@ tar -xJf "php-${PHP_VERSION}.tar.xz"
 rm "php-${PHP_VERSION}.tar.xz"
 cd "php-${PHP_VERSION}"
 patch -p1 --batch --forward < "$PATCH_FILE"
-# 补丁生效校验：zend_alloc.h 里的 zend_mm_safe_error_ex 是本次缓解的核心出口
-grep -q "CVE-2026-109618" Zend/zend_alloc.h || { echo "FATAL: CVE-2026 补丁未应用"; exit 1; }
+# 补丁生效校验：zend_mm_safe_error_ex 是本次缓解的核心出口，两份补丁（php5 移植版 /
+# php7 官方版）都会在 Zend/zend_alloc.h 里加上它；早先按 "CVE-2026-109618" 字面量校验，
+# php7 官方补丁里没有这串字，补丁明明打上了却被判未应用（构建 exit 1）。
+grep -q "zend_mm_safe_error_ex" Zend/zend_alloc.h || { echo "FATAL: CVE-2026 补丁未应用"; exit 1; }
 
-# 以下是官方 docker-library/php 5.6 / 7.4 的 configure 参数，逐字照搬（不含 --with-config-file-path：
-# 本仓库 php.ini 由 init.sh 生成后挂载进容器，镜像里不再烘一份）
+# 以下是官方 docker-library/php 5.6 / 7.4 的 configure 参数，逐字照搬。
+#
+# 两个 ini 路径必须保留（EAS-8371）：之前省掉它们，PHP 会退回默认
+# （config-file-path=/usr/local/lib、scan-dir 为空），后果是镜像内 /usr/local/etc/php/conf.d/
+# 下的 docker-php-ext-*.ini 一个都不读——扩展全部不加载，且 init.sh 挂载到
+# /usr/local/etc/php/php.ini 的配置也不生效。这里设的是「去哪儿找 ini」，不是烘一份 ini
+# 进镜像，故与「php.ini 由 init.sh 生成后挂载」不冲突。
 ./configure \
     --build="$(dpkg-architecture --query DEB_BUILD_GNU_TYPE)" \
+    --with-config-file-path=/usr/local/etc/php \
+    --with-config-file-scan-dir=/usr/local/etc/php/conf.d \
     --with-mhash \
     --with-pic \
     --enable-ftp \
@@ -55,10 +64,9 @@ make install
 
 # 官方镜像后续的 docker-php-ext-* 会从 /usr/src/php.tar.xz 解源码再编扩展，
 # 这里把该归档换成补丁后的源码树，扩展才与内核出自同一份代码。
-# 归档取自 `make dist`（phpize/make 需要 build 目录），与「编译干净的源码树」等价。
-make dist >/dev/null 2>&1
+# PHP 构建系统没有 `dist` 这个 target（原写法在 set -e 下直接中断，exit 2），
+# 且原顺序「先 rm -rf 源码树、再 tar」即使跑通也会打空 —— 改为先打包再删树。
 cd /usr/src
-rm -rf "php-${PHP_VERSION}"
 tar -cJf php.tar.xz "php-${PHP_VERSION}"
 rm -rf "php-${PHP_VERSION}"
 

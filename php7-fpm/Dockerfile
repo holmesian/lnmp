@@ -32,6 +32,27 @@ RUN set -eux; \
 #   - session.upload_progress 功能被关闭
 #   - 新增 max_multipart_body_parts（默认 max_input_vars + max_file_uploads）
 #   - multipart 分段头只保留 Content-Disposition / Content-Type
+
+# configure 期构建依赖（EAS-8371）：build-php-src.sh 只负责取源码 + 打补丁 + 编译，
+# 不装任何 apt 依赖；而下方扩展段的 apt 安装排在源码重建【之后】，configure 会先因缺
+# 头文件中途失败（实测第一道坎：xml2-config not found）。故在重建 RUN 之前单列一段。
+#
+# php7 保持 libssl-dev（OpenSSL 1.1）：7.4 的 ext/openssl 支持 1.1，勿换成 1.0。
+# libonig-dev 是 7.x mbstring 的必需项；libargon2-dev 对应 --with-password-argon2。
+#
+# 先删 debian-security 源行（与下方扩展段同一处理）：国内镜像站该目录的 deb11uX 更新包
+# 实测 404，留着会让 apt-get install 直接 exit 100。
+RUN sed -i '/debian-security/d' /etc/apt/sources.list \
+    && echo 'APT::Get::AllowUnauthenticated "true";' > /etc/apt/apt.conf.d/99allow \
+    && echo 'Acquire::AllowInsecureRepositories "true";' >> /etc/apt/apt.conf.d/99allow \
+    && echo 'Acquire::AllowDowngradeToInsecureRepositories "true";' >> /etc/apt/apt.conf.d/99allow \
+    && echo 'Acquire::Check-Valid-Until "false";' >> /etc/apt/apt.conf.d/99allow \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends --allow-unauthenticated \
+        libxml2-dev libcurl4-openssl-dev libssl-dev libedit-dev libsodium-dev \
+        libsqlite3-dev zlib1g-dev libmhash-dev libargon2-dev libonig-dev \
+    && rm -r /var/lib/apt/lists/*
+
 # ---------------------------------------------------------------------------
 # 构建上下文是仓库根（见 build.sh），故补丁路径带目录前缀
 COPY build-php-src.sh /tmp/build-php-src.sh
