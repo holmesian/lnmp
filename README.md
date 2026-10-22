@@ -61,9 +61,9 @@ docker compose up -d        # 首次会按当前架构构建 php-fpm 镜像
 
 | 你的机器 | 本地 `docker compose up -d` | 用制品库镜像 |
 |---|---|---|
-| x86_64（Intel/AMD、普通云主机） | 直接可用，`build.sh` 默认产 `linux/amd64` | `:php8` / `:postgres16` 的 amd64 那一份 |
-| arm64（Apple Silicon、鲲鹏、Graviton） | 直接可用，`build.sh` 默认产 `linux/arm64` | `:php8` / `:postgres16` 的 arm64 那一份 |
-| x86 机器上要跑 arm 镜像（或反过来） | 必须用 buildx 交叉构建，见下 | 需要镜像本身是多架构 manifest |
+| x86_64（Intel/AMD、普通云主机） | 直接可用，`build.sh` 默认产 `linux/amd64` | 同一个 tag（制品库是双架构 manifest），docker 自动挑 |
+| arm64（Apple Silicon、鲲鹏、Graviton） | 直接可用，`build.sh` 默认产 `linux/arm64` | 同一个 tag（制品库是双架构 manifest），docker 自动挑 |
+| x86 机器上要跑 arm 镜像（或反过来） | 必须用 buildx 交叉构建，见下 | 同上，无需额外处理 |
 
 ### 1. 本地自建（最省事，推荐个人开发）
 
@@ -120,12 +120,14 @@ BUILD_PLATFORMS=linux/amd64,linux/arm64 ./build.sh
 
 ### 4. 流水线里怎么发
 
-`.cnb.yml` 采用「**分支即架构**」：
+`.cnb.yml` 在 `main` 分支上出**双架构 manifest**：
 
-- `main` 分支 push → `BUILD_PLATFORM=linux/amd64 ./build.sh`，产出 x86 镜像。
-- `arm` 分支 push → `BUILD_PLATFORM=linux/arm64 ./build.sh`，产出 arm 镜像。
+- `main` 分支 push → 两条 job 各跑 `BUILD_PLATFORMS=linux/amd64,linux/arm64 ./build.sh`
+  （用 `CNB_SKIP_DIRS` 互斥目录），同一个 tag 底下同时挂 amd64 与 arm64。
 
-两个分支目录结构完全一致，tag 同名，只是各自产自己架构的那份。
+早先是「分支即架构」（main 产 amd64、arm 分支产 arm64、tag 同名）：单架构 index
+后推的整份覆盖先推的，arm 分支自身又跑不起来，arm64 一度完全取不到（EAS-8371 收口
+时改为双架构）。arm 分支已不再承担产出职责。
 细节与踩坑：[docs/multi-arch.md](docs/multi-arch.md)。
 
 ### 5. Apple Silicon 的坑

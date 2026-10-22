@@ -13,14 +13,14 @@ Dockerfile（无架构假设，只有 apt 源与编译参数）
    ↑
 build.sh：BUILD_PLATFORMS > BUILD_PLATFORM > uname -m（宿主架构）
    ↑
-.cnb.yml：main 分支钉 linux/amd64，arm 分支钉 linux/arm64
+.cnb.yml：main 分支钉 linux/amd64 + linux/arm64（双架构 manifest，一次产出）
 ```
 
 所以：
 
 - 本机 `./build.sh` → 本机是什么架构就产什么架构。
-- 想产别的架构 → 显式给 `BUILD_PLATFORM`，`build.sh` 自动切到 buildx。
-- 流水线 → `.cnb.yml` 已按分支钉死，不会因 runner 节点异构偶尔产错架构。
+- 想产别的架构 → 显式给 `BUILD_PLATFORM`/`BUILD_PLATFORMS`，`build.sh` 自动切到 buildx。
+- 流水线 → `.cnb.yml` 钉死双架构，不会因 runner 节点异构漏架构。
 
 ## 2. 三种取用方式
 
@@ -35,7 +35,7 @@ docker compose up -d --build        # 按本机架构构建，镜像留在本地
 
 不需要 registry、不需要凭据。适合个人机器与离线环境。
 
-### 2.2 拉制品库镜像（单一架构 tag）
+### 2.2 拉制品库镜像（双架构 manifest，默认）
 
 `docker.cnb.cool/doc5/lnmp` 下的 tag：
 
@@ -46,20 +46,19 @@ docker compose up -d --build        # 按本机架构构建，镜像留在本地
 | `php8` | PHP 8.4-fpm |
 | `postgres16` | PostgreSQL 16 + pgvector |
 
-按分支产出：`main` 分支产 amd64 那份，`arm` 分支产 arm64 那份，**同名 tag**。
-也就是说 `:php8` 这个 tag 在某个时刻只指向一个架构——由最近一次推送决定。
+`main` 分支 push 后，四个 tag 都是**双架构 manifest**（amd64 + arm64 各一份），
+x86 与 arm 机器 `docker pull` 同一个 tag，docker 自动挑对应层，无需 `--platform`。
 
-这种模式下，取镜像要看清是哪一份：
+想知道某个 tag 当前挂了哪些架构：
 
 ```bash
 docker buildx imagetools inspect docker.cnb.cool/doc5/lnmp:php8
-# 输出里 Platforms 只有一种，说明是单架构 tag
-
-docker pull --platform linux/arm64 docker.cnb.cool/doc5/lnmp:php8
+# 输出里应同时出现 linux/amd64 与 linux/arm64
 ```
 
-> 单架构 tag 的兼容性靠 docker 的报错兜底：架构不匹配时 pull 会直接失败
-> （`no matching manifest for linux/arm64`），不会静默跑到模拟层。
+> 历史坑（EAS-8371 收口时修）：早先这套是「分支即架构」——main 推 amd64、arm 分支
+> 推 arm64、**同名 tag**。单架构 index 后推的整份覆盖先推的，而 arm 分支自身跑不起来，
+> 结果 arm64 一度完全取不到。故改为 main 单分支出双架构，一个 tag 只有一个生产者。
 
 ### 2.3 多架构 manifest（推荐给混合集群）
 
