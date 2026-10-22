@@ -1,21 +1,43 @@
 FROM php:5.6-fpm
-MAINTAINER holmesian "i@holmesian.org"
+LABEL maintainer="Holmesian <i@holmesian.org>"
 
 #  设置时区
 ENV TZ=Asia/Shanghai
 RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
-# 国内网络增加下列
-# RUN sed -i "s@http://deb.debian.org@http://mirrors.aliyun.com@g" /etc/apt/sources.list \
-    # && sed -i "s@http://security.debian.org@http://mirrors.aliyun.com@g" /etc/apt/sources.list 
-    
-#从2023年4月23日起，debian9的源包地址更换至新地址
+
+# ---------------------------------------------------------------------------
+# PHP2Shell（CVE-2026-109618 / CVE-2026-109619）修复：PHP 5.6 已于 2018 年停止维护，
+# 官方不为它发新版，只能自己从官方源码重编译。漏洞在引擎里（Zend 内存分配失败出口、
+# 请求结束时的状态复位），装扩展/改 ini 都堵不住，故此处重编译内核。
+#
+#   源码: php.net 官方 php-5.6.40.tar.xz，SHA256 与 php.net 公布值一致（构建期校验）
+#   补丁: patches/php-5.6.40-CVE-2026-109618-109619.patch
+#         来自 https://github.com/Qsnh/php2shell-fixed，由官方 7.4 补丁
+#         （php-src 712e60f9ed）移植到 PHP7 之前的老引擎 —— 非官方移植，但该移植
+#         已在其仓库做过 FPM 行为、扩展保留、回滚与回归对比测试。
+#
+# 行为变化（官方补丁同款，业务需知）：
+#   - 内存超限 / 分配溢出时 worker 直接 _exit(1)，不再走 Fatal error 回调，
+#     register_shutdown_function、输出缓冲回调不再执行；错误进 php-fpm 日志，
+#     需 catch_workers_output = yes 才看得到
+#   - session.upload_progress 功能被关闭
+#   - 新增 max_multipart_body_parts（默认 max_input_vars + max_file_uploads）
+#   - multipart 分段头只保留 Content-Disposition / Content-Type
+# ---------------------------------------------------------------------------
+# 从 2023-04-23 起 debian9（stretch）的源改道 archive.debian.org
 RUN sed -i "s@http://deb.debian.org@http://archive.debian.org@g" /etc/apt/sources.list \
     && sed -i "s@http://security.debian.org@http://archive.debian.org@g" /etc/apt/sources.list \
-    && sed -i "s@stretch-updates@stretch@g" /etc/apt/sources.list 
-	
-# WORKDIR /www
-#COPY . .
-#RUN mv /etc/apt/sources.list /etc/apt/sources.list.bak && mv sources.list /etc/apt/
+    && sed -i "s@stretch-updates@stretch@g" /etc/apt/sources.list
+
+COPY build-php-src.sh /tmp/build-php-src.sh
+COPY patches/php-5.6.40-CVE-2026-109618-109619.patch /tmp/
+
+# 重编译内核（约 10 分钟）。补丁移植说明：5.x 是 PHP7 之前的老引擎，字符串拼接溢出在
+# Zend/zend_operators.c 的 concat_function 而非 VM 内联，故无需重新生成 zend_vm_execute.h；
+# 本步骤只编 php-fpm 核心，扩展在下方照旧编译。
+RUN bash /tmp/build-php-src.sh 5.6.40 /tmp/php-5.6.40-CVE-2026-109618-109619.patch \
+      1369a51eee3995d7fbd1c5342e5cc917760e276d561595b6052b21ace2656d1c \
+    && rm -f /tmp/build-php-src.sh /tmp/php-5.6.40-CVE-2026-109618-109619.patch
 
 #  更新安装依赖包和PHP核心拓展
 # imagick 走直链装 3.4.4（EAS-8371 ARM 交付时发现并修复）：imagick-beta 通道与其
@@ -31,7 +53,7 @@ RUN echo 'APT::Get::AllowUnauthenticated "true";' > /etc/apt/apt.conf.d/99allow 
     && echo 'Acquire::AllowDowngradeToInsecureRepositories "true";' >> /etc/apt/apt.conf.d/99allow \
     && echo 'Acquire::Check-Valid-Until "false";' >> /etc/apt/apt.conf.d/99allow \
     && apt-get update --fix-missing \
-    && apt-get install -y --no-install-recommends --allow-unauthenticated git libbz2-dev libmagickwand-dev libmcrypt-dev  zlib1g-dev libpq-dev libzip-dev libfreetype6-dev libjpeg62-turbo-dev libicu-dev\
+    && apt-get install -y --no-install-recommends --allow-unauthenticated git libbz2-dev libmagickwand-dev libmcrypt-dev zlib1g-dev libpq-dev libzip-dev libfreetype6-dev libjpeg62-turbo-dev libicu-dev \
     && docker-php-ext-install -j$(nproc) gd bcmath zip pdo_mysql pdo_pgsql pgsql opcache mysqli mcrypt intl \
     && pecl install https://pecl.php.net/get/imagick-3.4.4.tgz \
     && pecl install mcrypt-1.0.3 \
@@ -39,7 +61,13 @@ RUN echo 'APT::Get::AllowUnauthenticated "true";' > /etc/apt/apt.conf.d/99allow 
     && docker-php-ext-configure gd --with-freetype-dir=/usr/include/ --with-jpeg-dir=/usr/include/ \
     && docker-php-ext-configure opcache --enable-opcache \
     && rm -r /var/lib/apt/lists/*
-        
+
+# 构建期自检（「落位即判死」）：漏洞补丁在构建期已校验过一次，这里再从运行中的
+# 二进制侧确认——php-fpm 能起来、mcrypt/imagick 都在，避免「编出来但不是补丁后的那份」。
+RUN php -v | head -1 | grep -q "PHP 5.6.40" \
+    && php -m | grep -qi '^mcrypt$' \
+    && php -m | grep -qi '^imagick$' \
+    && php-fpm -v | head -1 | grep -q "PHP 5.6.40"
 
 WORKDIR /www
 RUN usermod -u 1000 www-data

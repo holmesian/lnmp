@@ -16,27 +16,53 @@
 #
 # 不用 PR 触发：镜像构建是重活（php7 单架构约 20 分钟），PR 阶段只做配置走查，
 # 合并/推送后在分支上产出镜像即可 —— 此前的 PR 触发会让每个 PR 额外跑一遍全量构建。
+#
+# 两条 job 并行：php5/php7 的 Dockerfile 要从官方源码重编译 PHP 内核（PHP2Shell
+# CVE-2026-109618/109619，见各目录 Dockerfile 注释），单镜像 15~25 分钟；与
+# php8/postgres 串在一个 job 里会逼近 Job 上限、且一处失败全挂。两条 job 各跑一个
+# build.sh 全量入口，用 CNB_SKIP_DIRS 把对方产出的目录排除掉 —— 一条命令走完全部
+# 镜像的构建与推送，目录清单仍只有 build.sh 一处维护。
 
 main:
   push:
-    - services:
+    - name: 镜像构建（php5/php7 内核已打 CVE-2026 补丁）
+      services:
         - docker
       stages:
-        - name: 构建并推送镜像 (linux/amd64)
+        - name: php5 / php7 (linux/amd64)
           # 声明后同时放大「无输出超时」(默认 10min) 与「Job 最长执行」(默认 2h)：
-          # php5/php7 的 pecl 编译段存在长时间无输出窗口，不声明会被无输出超时误杀。
+          # php5/php7 的源码重编译 + pecl 编译段存在长时间无输出窗口，不声明会被误杀。
           timeout: 4h
           script:
             - chmod +x build.sh
-            - BUILD_PLATFORM=linux/amd64 ./build.sh
+            - BUILD_PLATFORM=linux/amd64 CNB_SKIP_DIRS=php8-fpm,postgres16 ./build.sh
+    - name: 镜像构建（php8 / postgres16）
+      services:
+        - docker
+      stages:
+        - name: php8 / postgres16 (linux/amd64)
+          timeout: 4h
+          script:
+            - chmod +x build.sh
+            - BUILD_PLATFORM=linux/amd64 CNB_SKIP_DIRS=php5-fpm,php7-fpm ./build.sh
 
 arm:
   push:
-    - services:
+    - name: 镜像构建（php5/php7 内核已打 CVE-2026 补丁）
+      services:
         - docker
       stages:
-        - name: 构建并推送镜像 (linux/arm64)
+        - name: php5 / php7 (linux/arm64)
           timeout: 4h
           script:
             - chmod +x build.sh
-            - BUILD_PLATFORM=linux/arm64 ./build.sh
+            - BUILD_PLATFORM=linux/arm64 CNB_SKIP_DIRS=php8-fpm,postgres16 ./build.sh
+    - name: 镜像构建（php8 / postgres16）
+      services:
+        - docker
+      stages:
+        - name: php8 / postgres16 (linux/arm64)
+          timeout: 4h
+          script:
+            - chmod +x build.sh
+            - BUILD_PLATFORM=linux/arm64 CNB_SKIP_DIRS=php5-fpm,php7-fpm ./build.sh
