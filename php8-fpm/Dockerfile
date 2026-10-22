@@ -28,7 +28,11 @@ RUN set -eux; \
 RUN apt-get update  \
     && apt-get install -y --no-install-recommends git libbz2-dev libmagickwand-dev libmcrypt-dev zlib1g-dev libpq-dev libzip-dev libfreetype6-dev libjpeg62-turbo-dev libwebp-dev libjpeg-dev libpng-dev libicu-dev poppler-utils \
     && cd /usr/local/bin/ \
-    && apt-get upgrade -y \
+    # 不再 apt-get upgrade（EAS-8371 双架构，预防项）：与 php7 同源缺陷 —— arm64 那份走
+    # QEMU 模拟时，upgrade 升到 libc-bin 会让其 post-install 脚本段错误（php7 已实测：
+    # qemu: uncaught target signal 11 → dpkg exit 100 → 整条构建失败）。本轮 bookworm
+    # 未触发，php8 两条架构都过，属预防性清理。构建层做全量 upgrade 本身也不可复现，
+    # 需要新包应升基础镜像 tag。
     && docker-php-source extract \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-configure zip \
