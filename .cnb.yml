@@ -1,18 +1,27 @@
 # CNB 云原生构建配置
 #
-# 【单分支统一】结构：php8-fpm 目录同时服务 amd64 / arm64，
-# 目标架构由 build.sh 按流水线机器架构（uname -m）自动识别，不再按分支区分。
+# 【多架构 manifest】（EAS-8371 ARM 镜像交付）：一次流水线产出
+# linux/amd64 + linux/arm64 双架构 manifest —— ARM 机器拉同一 tag 即得 ARM 镜像，
+# compose 默认值（docker.cnb.cool/doc5/lnmp:php5 / :php7 / :php8 / :postgres16）
+# 无需改动直接受益，amd64 侧消费不受影响。
+# build.sh 读 BUILD_PLATFORMS 自动走 docker buildx --push 路径；CNB docker 服务
+# 默认支持 buildx 多架构构建，无需额外配置（官方文档口径）。
 #
-# 需要额外/多架构时，在 script 里显式覆盖环境变量，例如：
+# 只想要单架构时，在 script 里显式覆盖，例如：
 #   - BUILD_PLATFORM=linux/amd64 ./build.sh
-#   - BUILD_PLATFORMS=linux/amd64,linux/arm64 ./build.sh   # 多架构 manifest，自动走 buildx
-
+#
+# timeout 说明：声明后同时放大「无输出超时」（默认 10min）与「Job 最长执行」
+# （默认 2h）—— arm64 侧走 QEMU 仿真，php8 的 pecl 编译段存在长时间无输出窗口，
+# 不声明会被 10min 无输出超时误杀。若 QEMU 构建整体过慢，再按 CNB 官方 per-arch
+# runner 模式（cnb:arch:amd64 / cnb:arch:arm64:v8 分 stage + manifest 合并）重构。
+#
 main:
   push:
     - services:
         - docker
       stages:
-        - name: 构建并推送 php-fpm / postgres 镜像
+        - name: 构建并推送 php-fpm / postgres 多架构镜像
+          timeout: 4h
           script:
             - chmod +x build.sh
-            - ./build.sh
+            - BUILD_PLATFORMS=linux/amd64,linux/arm64 ./build.sh
