@@ -1,27 +1,42 @@
 # CNB 云原生构建配置
 #
-# 【多架构 manifest】（EAS-8371 ARM 镜像交付）：一次流水线产出
-# linux/amd64 + linux/arm64 双架构 manifest —— ARM 机器拉同一 tag 即得 ARM 镜像，
-# compose 默认值（docker.cnb.cool/doc5/lnmp:php5 / :php7 / :php8 / :postgres16）
-# 无需改动直接受益，amd64 侧消费不受影响。
-# build.sh 读 BUILD_PLATFORMS 自动走 docker buildx --push 路径；CNB docker 服务
-# 默认支持 buildx 多架构构建，无需额外配置（官方文档口径）。
+# 分支即架构（与 docker-compose.yml.sample 的「单分支统一结构」一致）：
+#   - main  -> linux/amd64 镜像（php5 / php7 / php8 / postgres16）
+#   - arm   -> linux/arm64 镜像（同一批目录，同 tag 名，按架构分流水线产出）
+# 分支名即流水线键名，main 分支的配置只对 main 生效、arm 分支对 arm 生效，
+# 两份配置随分支各自演进，互不影响。
 #
-# 只想要单架构时，在 script 里显式覆盖，例如：
-#   - BUILD_PLATFORM=linux/amd64 ./build.sh
+# 架构来源：build.sh 默认取【宿主架构】，CNB 官方 runner 的默认节点即 x86_64，
+# 故 main 分支显式钉 BUILD_PLATFORM=linux/amd64，避免节点偶尔异构时产出错架构。
 #
-# timeout 说明：声明后同时放大「无输出超时」（默认 10min）与「Job 最长执行」
-# （默认 2h）—— arm64 侧走 QEMU 仿真，php8 的 pecl 编译段存在长时间无输出窗口，
-# 不声明会被 10min 无输出超时误杀。若 QEMU 构建整体过慢，再按 CNB 官方 per-arch
-# runner 模式（cnb:arch:amd64 / cnb:arch:arm64:v8 分 stage + manifest 合并）重构。
+# 只想要多架构 manifest（amd64+arm64 一份 tag）时，可临时在 script 里改成
+# buildx 多平台：BUILD_PLATFORMS=linux/amd64,linux/arm64 ./build.sh
 #
+# 镜像 tag：目录名推导（php5-fpm -> php5，postgres16 -> postgres16），两分支同名。
+#
+# 不用 PR 触发：镜像构建是重活（php7 单架构约 20 分钟），PR 阶段只做配置走查，
+# 合并/推送后在分支上产出镜像即可 —— 此前的 PR 触发会让每个 PR 额外跑一遍全量构建。
+
 main:
   push:
     - services:
         - docker
       stages:
-        - name: 构建并推送 php-fpm / postgres 多架构镜像
+        - name: 构建并推送镜像 (linux/amd64)
+          # 声明后同时放大「无输出超时」(默认 10min) 与「Job 最长执行」(默认 2h)：
+          # php5/php7 的 pecl 编译段存在长时间无输出窗口，不声明会被无输出超时误杀。
           timeout: 4h
           script:
             - chmod +x build.sh
-            - BUILD_PLATFORMS=linux/amd64,linux/arm64 ./build.sh
+            - BUILD_PLATFORM=linux/amd64 ./build.sh
+
+arm:
+  push:
+    - services:
+        - docker
+      stages:
+        - name: 构建并推送镜像 (linux/arm64)
+          timeout: 4h
+          script:
+            - chmod +x build.sh
+            - BUILD_PLATFORM=linux/arm64 ./build.sh

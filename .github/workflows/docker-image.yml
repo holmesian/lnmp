@@ -1,21 +1,15 @@
 name: Docker Image CI
 
-# 备用构建通道：把 php*-fpm 镜像推到 Docker Hub（holmesian/php<版本>-fpm）。
-# GitHub runner 为 linux/amd64，故此处产出的是 amd64 镜像；
-# arm64 镜像请在 arm64 机器上执行 `docker compose build`，
-# 或在 CNB 流水线里用 BUILD_PLATFORMS=linux/amd64,linux/arm64 ./build.sh 构建多架构 manifest。
+# 备用构建通道（GitHub 侧，仅 amd64）：把 php*-fpm 镜像推到 Docker Hub
+# （holmesian/php<版本>-fpm）。主通道是 CNB：main 分支产 amd64、arm 分支产 arm64。
 on:
   push:
-    branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
+    branches: [ main, arm ]
+  workflow_dispatch:
 
 jobs:
-
   build:
-
     runs-on: ubuntu-latest
-
     strategy:
       matrix:
         # 目录名 -> Docker Hub 仓库名（php5-fpm -> holmesian/php5-fpm）

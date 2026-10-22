@@ -25,6 +25,11 @@ RUN set -eux; \
 # mcrypt / redis 走 get 直链装原钉版本（EAS-8371 ARM 交付时发现并修复）：版本 REST
 # 元数据已下线（redis-5.1.1 报 does not have REST info xml，amd64/arm64 两架构同败），
 # 但 tarball 直链仍可用；imagick 不钉版本（稳定通道 REST 正常，自动取兼容最新）。
+#
+# 一次 pecl install 带多个包名是无效写法：只有第一个参数被当作包，
+# 其余直接丢弃 —— 表现为 redis.so 根本没编译出来，后面的
+# docker-php-ext-enable redis 报 "error: 'redis' does not exist"（构建 exit 1）。
+# 故拆成逐个安装（CI 修复）。
 RUN sed -i '/debian-security/d' /etc/apt/sources.list \
     && echo 'APT::Get::AllowUnauthenticated "true";' > /etc/apt/apt.conf.d/99allow \
     && echo 'Acquire::AllowInsecureRepositories "true";' >> /etc/apt/apt.conf.d/99allow \
@@ -38,8 +43,10 @@ RUN sed -i '/debian-security/d' /etc/apt/sources.list \
     && docker-php-ext-configure zip \
     && docker-php-ext-configure opcache --enable-opcache \
     && docker-php-ext-install -j$(nproc) gd bcmath zip pdo_mysql pdo_pgsql pgsql opcache mysqli intl \
-    && pecl install imagick https://pecl.php.net/get/mcrypt-1.0.3.tgz https://pecl.php.net/get/redis-5.1.1.tgz \
-    && docker-php-ext-enable gd imagick mcrypt  redis \
+    && pecl install imagick \
+    && pecl install https://pecl.php.net/get/mcrypt-1.0.3.tgz \
+    && pecl install https://pecl.php.net/get/redis-5.1.1.tgz \
+    && docker-php-ext-enable gd imagick mcrypt redis \
     && apt-get upgrade -y --allow-unauthenticated \
     && apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false \
     && rm -r /var/lib/apt/lists/*
