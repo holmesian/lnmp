@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 #
-# 构建 php-fpm 镜像并推送到 CNB 制品库
+# 构建 php-fpm / postgres 镜像并推送到 CNB 制品库
 #
 # 用法:
-#   ./build.sh                      # 构建当前架构下的【全部】 php*-fpm 镜像并推送
+#   ./build.sh                      # 构建当前架构下的【全部】镜像（php*-fpm + postgres16）并推送
 #   ./build.sh <目录>                # 仅构建指定目录（镜像 tag 由目录名推导，如 php7-fpm -> php7）
 #   ./build.sh <目录> [tag]          # 指定目录并显式指定 tag
 #
 # 镜像地址: ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:<tag>
-#   - 默认 tag 由目录名推导：php5-fpm -> php5，php7-fpm -> php7，php8-fpm -> php8
+#   - 默认 tag 由目录名推导：php5-fpm -> php5，php7-fpm -> php7，php8-fpm -> php8，
+#     postgres16 -> postgres16（PG 大版本目录，目录名即 tag，EAS-8371）。
+#   - postgres16 tag 与 docker-compose.yml.sample 的默认 postgres 镜像取值
+#     （${PG16_IMAGE:-docker.cnb.cool/doc5/lnmp:postgres16}）保持一致。
 #
 # 目标架构:
 #   - 默认取【当前机器架构】(uname -m)，不再按分支区分 —— 本仓库为单分支统一结构。
@@ -19,13 +22,22 @@
 #
 # 认证:
 #   - 在 CNB 流水线中无需手动 docker login，内置凭据会自动认证到 CNB 制品库；
-#     本地手动构建时可设置 CNB_TOKEN / CNB_TOKEN_USER_NAME 进行登录。
+#     设置了 CNB_TOKEN / CNB_TOKEN_USER_NAME 时以该内置凭据登录（流水线路径，保持原样）。
+#   - 本地「制作并推送」（EAS-8371）：导出 gitTOKEN 作为密钥登录 docker.cnb.cool
+#     （用户名与内置凭据同口径取 cnb，可用 GIT_TOKEN_USER_NAME 覆盖）。
+#     两个令牌都在时 CNB_TOKEN 优先（流水线内置凭据路径不变）；只想要 gitTOKEN 时
+#     可 `env -u CNB_TOKEN -u CNB_TOKEN_USER_NAME gitTOKEN=<token> ./build.sh ...`。
+#
+# 仓库地址覆盖:
+#   - 流水线内由 CNB 内置环境变量提供；在其它仓库的 CNB 开发环境里本地推送本仓库镜像时，
+#     用 LNMP_REGISTRY / LNMP_REPO 显式覆盖（如 LNMP_REPO=doc5/lnmp），避免落到当前
+#     开发环境所属仓库名下。
 #
 set -euo pipefail
 
-# ---------- CNB 镜像仓库地址 (由 CI 内置环境变量提供) ----------
-REGISTRY="${CNB_DOCKER_REGISTRY:?未设置 CNB_DOCKER_REGISTRY 环境变量}"
-REPO="${CNB_REPO_SLUG_LOWERCASE:?未设置 CNB_REPO_SLUG_LOWERCASE 环境变量}"
+# ---------- CNB 镜像仓库地址 (由 CI 内置环境变量提供，可显式覆盖) ----------
+REGISTRY="${LNMP_REGISTRY:-${CNB_DOCKER_REGISTRY:?未设置 CNB_DOCKER_REGISTRY 环境变量}}"
+REPO="${LNMP_REPO:-${CNB_REPO_SLUG_LOWERCASE:?未设置 CNB_REPO_SLUG_LOWERCASE 环境变量}}"
 
 # ---------- 目标架构：按当前机器架构决定，允许环境变量覆盖 ----------
 HOST_RAW="$(uname -m)"
@@ -54,18 +66,31 @@ if [ "${NEED_BUILDX}" -eq 0 ] && ! printf '%s' "${PLATFORMS}" | tr -d ' ' | grep
 fi
 
 echo "宿主架构: ${HOST_RAW} (${HOST_ARCH})   目标平台: ${PLATFORMS}"
+echo "镜像仓库: ${REGISTRY}/${REPO}"
 
 # ---------- 登录 CNB 制品库 ----------
-# CNB 流水线内置凭据可免登录；本地手动构建时通过令牌登录
+# CNB 流水线内置凭据可免登录；本地手动构建时通过令牌登录。
+# 两条路径互斥执行，优先 CNB_TOKEN（流水线内置凭据路径保持不变）；
+# 未设置 CNB_TOKEN 而导出了 gitTOKEN 时，走 gitTOKEN 登录（本地制作并推送，EAS-8371）。
 if [ -n "${CNB_TOKEN:-}" ] && [ -n "${CNB_TOKEN_USER_NAME:-}" ]; then
   echo "==> 使用 CNB_TOKEN 登录 ${REGISTRY}"
   echo "${CNB_TOKEN}" | docker login "${REGISTRY}" -u "${CNB_TOKEN_USER_NAME}" --password-stdin >/dev/null
+elif [ -n "${gitTOKEN:-}" ]; then
+  echo "==> 使用 gitTOKEN 登录 ${REGISTRY}"
+  echo "${gitTOKEN}" | docker login "${REGISTRY}" -u "${GIT_TOKEN_USER_NAME:-cnb}" --password-stdin >/dev/null
 fi
 
 # ---------- 由目录名推导镜像 tag ----------
-# php5-fpm -> php5 ; php7-fpm -> php7 ; php8-fpm -> php8
+# php5-fpm -> php5 ; php7-fpm -> php7 ; php8-fpm -> php8（去掉 -fpm 后缀）
+# postgres16 -> postgres16（PG 大版本目录：目录名即 tag，EAS-8371；
+#   与 docker-compose.yml.sample 的 ${PG16_IMAGE:-docker.cnb.cool/doc5/lnmp:postgres16} 对齐）
 tag_from_dir() {
-  local d="${1%-fpm}"   # 去掉 -fpm
+  local d="$1"
+  case "$d" in
+    *-fpm)     d="${d%-fpm}" ;;
+    postgres*) ;;   # 目录名即 tag
+    *)         echo "警告: 目录 ${d} 不匹配既定命名（php*-fpm / postgres*），按原名作为 tag" >&2 ;;
+  esac
   echo "${d}"
 }
 
@@ -108,9 +133,9 @@ build_one() {
 if [ $# -ge 1 ]; then
   build_one "$1" "${2:-}"
 else
-  echo "==> 未指定目录，构建 ${PLATFORMS} 下的全部 php-fpm 镜像"
+  echo "==> 未指定目录，构建 ${PLATFORMS} 下的全部镜像（php*-fpm + postgres16）"
   shopt -s nullglob
-  DIRS=( php*/ )
+  DIRS=( php*/ postgres*/ )
   shopt -u nullglob
   COUNT=0
   for d in "${DIRS[@]}"; do
@@ -120,7 +145,7 @@ else
     build_one "${d}" ""
   done
   if [ "${COUNT}" -eq 0 ]; then
-    echo "错误: 未找到任何包含 Dockerfile 的 php 目录" >&2
+    echo "错误: 未找到任何包含 Dockerfile 的构建目录" >&2
     exit 1
   fi
   echo

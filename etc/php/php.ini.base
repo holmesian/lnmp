@@ -677,8 +677,10 @@ default_mimetype = "text/html"
 
 ; PHP's default character set is set to UTF-8.
 ; http://php.net/default-charset
+; 只保留 UTF-8：DataStation 全链路 UTF-8（DB charset utf8mb4、JSON API、
+; 页面输出），default_charset 落 GBK 会让 php-fpm 发出 charset=GBK 响应头、
+; mbstring 内部编码随标偏移，UTF-8 内容被浏览器按 GBK 解码而乱码。EAS-8371。
 default_charset = "UTF-8"
-default_charset = "GBK"
 ; PHP internal character encoding is set to empty.
 ; If empty, default_charset is used.
 ; http://php.net/internal-encoding

@@ -63,31 +63,46 @@ etc/php/php-fpm.d/www.conf.base + .dev|.prod    ->  etc/php/php-fpm.d/www.conf
 |---|---|---|
 | nginx | `nginx:stable-alpine` | 80 |
 | php-fpm | `php8-fpm/Dockerfile`（基于 `php:8.4-fpm`） | 9000（仅容器网络） |
-| postgresql | `postgres:16` | 5432 |
+| postgresql | `postgres16/Dockerfile`（基于 `postgres:16`，内置 pgvector + postgresql.conf；推送 tag `postgres16`） | 5432 |
 | redis | `redis:7-alpine` | 6379 |
 | mysql | `mysql:8.0` | 3306（**可选，默认不启用**） |
 
-扩展：`gd bcmath zip pdo_mysql pdo_pgsql pgsql opcache mysqli intl redis imagick mongodb`，含 composer。
-换 PHP 小版本：`docker build --build-arg PHP_VERSION=8.2 ./php8-fpm`。
+扩展：`gd bcmath zip pdo_mysql pdo_pgsql pgsql opcache mysqli intl redis imagick mongodb`，
+另含基础镜像内置的 `curl / mbstring / xml / dom / json / openssl` 等；DataStation server
+composer.json 要求的 `ext-curl` / `ext-pdo_pgsql` 均已覆盖（构建期自检兜底）。
+含 composer（packagist 走 mirrors.aliyun.com）。换 PHP 小版本：`docker build --build-arg PHP_VERSION=8.2 ./php8-fpm`。
 
 ## 构建并推送镜像
 
 ```bash
-./build.sh                     # 当前架构的全部 php*-fpm，推到 CNB 制品库
+./build.sh                     # 当前架构的全部镜像（php*-fpm + postgres16），推到 CNB 制品库
 ./build.sh php8-fpm php8       # 指定目录 / tag
+./build.sh postgres16          # 只构建推送 postgres16（tag = 目录名）
 BUILD_PLATFORM=linux/amd64 ./build.sh                 # 强制平台（跨架构自动走 buildx）
 BUILD_PLATFORMS=linux/amd64,linux/arm64 ./build.sh    # 多架构 manifest
 ```
 
-push 到 `main` 会由 `.cnb.yml` 自动构建推送；`.github/workflows/docker-image.yml` 是推 Docker Hub 的备用通道。
+本地「制作并推送」用 `gitTOKEN` 作为密钥（脚本自动 `docker login docker.cnb.cool`）：
+
+```bash
+gitTOKEN=<token> ./build.sh postgres16     # 推送到 docker.cnb.cool/doc5/lnmp:postgres16
+```
+
+在其它仓库的 CNB 开发环境里本地推送本仓库镜像时，用 `LNMP_REGISTRY` / `LNMP_REPO`
+显式指定目标（如 `LNMP_REPO=doc5/lnmp`），避免落到当前开发环境所属仓库名下。
+
+push 到 `main` 会由 `.cnb.yml` 自动构建推送全部镜像；`.github/workflows/docker-image.yml`
+是推 Docker Hub 的备用通道（仅 php*-fpm）。
 
 ## 注意
 
 - **构建卡在 apt 几十分钟**：官方 `deb.debian.org` 在部分网络下不可达。Dockerfile 默认用
   `mirrors.aliyun.com`，`--build-arg APT_MIRROR=deb.debian.org` 可改回。trixie 起 Debian 改用
   DEB822 格式 `sources.list.d/debian.sources`，别再 sed 老路径。
-- **别把 postgres 配置挂到 `/etc/postgresql/postgresql.conf`**：官方镜像不读该路径，
-  参数用 compose 里 `command: postgres -c key=value` 覆盖。
+- **postgres 配置**：默认镜像 `postgres16/` 把 `postgresql.conf` 烘进镜像内（官方镜像不读
+  `/etc/postgresql/postgresql.conf` 这个 Debian 打包路径，故不靠挂载）；compose 的
+  `command: -c key=value` 会整体取代镜像 CMD，参数覆盖一律走那里。别把配置文件挂到
+  `/etc/postgresql/postgresql.conf`，挂载只会盖掉镜像内文件。
 - **php-fpm 的 `listen` 以 `zz-docker.conf` 为准**：官方镜像里它排序晚于 `www.conf`，会覆盖你写的值。
   nginx 与 php-fpm 是不同容器，必须监听 `0.0.0.0`，否则 502。
 - prod 下 `opcache.validate_timestamps = 0`，发完代码要重载 php-fpm。
@@ -101,6 +116,7 @@ init.sh / build.sh / docker-compose.yml.sample    生成器、镜像构建、com
 etc/nginx/                                        nginx 主配置 + conf.d 站点
 etc/php/                                          php.ini 与 www.conf 的 base/dev/prod 模板
 php5-fpm/  php7-fpm/  php8-fpm/                   各版本 Dockerfile
+postgres16/                                       postgres 镜像（Dockerfile + postgresql.conf，EAS-8371 迁移）
 ```
 
 `init.sh` 生成物（已 gitignore）：`docker-compose.yml`、`etc/php/php.ini`、`etc/php/php-fpm.d/www.conf`。

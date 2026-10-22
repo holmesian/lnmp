@@ -54,13 +54,25 @@ RUN apt-get update  \
          esac; } \
     && command -v pdftoppm >/dev/null 2>&1 \
        || { echo "FATAL: pdftoppm 未落入 php8 镜像（poppler-utils 未装全）"; exit 1; } \
-    && echo "[build] pdftoppm 已就位"
+    && echo "[build] pdftoppm 已就位" \
+    # 构建期自检（EAS-8371，同 poppler「落位即判死」范式）：DataStation server
+    # composer.json require ext-curl / ext-pdo_pgsql。ext-curl 由官方基础镜像内置
+    # 编译（非 docker-php-ext-install 产物），ext-pdo_pgsql 由上方安装段装入；
+    # 缺任何一个，composer install 都会以晦涩的 Problem 1 失败，故落位即判死。
+    && php -m | grep -qi '^curl$' \
+       || { echo "FATAL: ext-curl 未加载（基础镜像变更或 ext 安装段失败）"; exit 1; } \
+    && php -m | grep -qi '^pdo_pgsql$' \
+       || { echo "FATAL: ext-pdo_pgsql 未加载（docker-php-ext-install 段失败）"; exit 1; } \
+    && echo "[build] ext-curl / ext-pdo_pgsql 已就位（DataStation server 依赖）"
 
 # Donwload and install composer
+# packagist 镜像走 mirrors.aliyun.com：原 packagist.phpcomposer.com 已停止同步
+# （packages.json 404 实测），composer install 会静默拿到过期元数据或直接失败；
+# 与 DataStation 开发镜像（.cnb/Dockerfile）同口径。EAS-8371。
 RUN curl -sSL "https://getcomposer.org/installer" | php \
         && chmod +x composer.phar \
                 && mv composer.phar /usr/local/bin/composer \
-        && composer config -g repo.packagist composer https://packagist.phpcomposer.com
+        && composer config -g repo.packagist composer https://mirrors.aliyun.com/composer/
 
 WORKDIR /www
 RUN usermod -u 1000 www-data
