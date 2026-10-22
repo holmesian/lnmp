@@ -146,6 +146,10 @@ build_one() {
 }
 
 # ---------- 入口 ----------
+# 切到仓库根（脚本所在目录）：构建上下文 . 与 Dockerfile 里的相对 COPY 路径都以它为基准，
+# 从其它目录调用（如 bash ../build.sh）时相对路径会落空。
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
 if [ $# -ge 1 ]; then
   build_one "$1" "${2:-}"
 else
