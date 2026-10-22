@@ -73,7 +73,7 @@ BUILD_PLATFORMS=linux/amd64,linux/arm64 ./build.sh php8-fpm php8
 
 之后 x86 机器与 arm 机器 `docker pull` 同一个 tag，docker 自动挑对应层，无需 `--platform`。
 
-代价：buildx 多平台构建在 QEMU 模拟下跑另一架构，php7/php5 的 pecl 编译段会明显变慢
+代价：buildx 多平台构建在 QEMU 模拟下跑另一架构，php7/php5 的源码重编译段会明显变慢
 （单架构约 20 分钟，交叉构建更久）。`.cnb.yml` 的 stage `timeout: 4h` 就是为此留的余量。
 
 ## 3. 各架构下的已知差异

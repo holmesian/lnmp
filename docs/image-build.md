@@ -4,8 +4,8 @@
 
 | 目录 | 基础镜像 | tag | 用途 |
 |---|---|---|---|
-| `php5-fpm/` | `php:5.6-fpm` | `php5` | 老项目兼容 |
-| `php7-fpm/` | `php:7.4-fpm` | `php7` | 老项目兼容 |
+| `php5-fpm/` | 源码重编译 5.6.40（含 CVE-2026 补丁，`patches/`） | `php5` | 老项目兼容 |
+| `php7-fpm/` | 源码重编译 7.4.33（含 CVE-2026 补丁，`patches/`） | `php7` | 老项目兼容 |
 | `php8-fpm/` | `php:8.4-fpm`（`ARG PHP_VERSION` 可覆盖） | `php8` | 默认主版本 |
 | `postgres16/` | `postgres:16` | `postgres16` | PG16 + pgvector + 内置 postgresql.conf |
 
@@ -30,6 +30,10 @@
    此时若 registry 需要认证，push 会失败。
 4. **目标仓库**：`LNMP_REGISTRY` / `LNMP_REPO` 可覆盖，未覆盖时取 `CNB_DOCKER_REGISTRY` /
    `CNB_REPO_SLUG_LOWERCASE`（CNB 环境自带）。
+5. **构建上下文**：`php5-fpm` / `php7-fpm` 的 Dockerfile 要 `COPY build-php-src.sh`，上下文按
+   仓库根处理并用 `-f` 指定 Dockerfile（手工构建即 `docker build -f php7-fpm/Dockerfile -t php7 .`）；
+   其余目录上下文即目录本身。
+6. **`CNB_SKIP_DIRS`**：逗号分隔的目录名，整体跳过（如 `CNB_SKIP_DIRS=php5-fpm,php7-fpm`）。
 
 镜像全名 = `${REGISTRY}/${REPO}:${TAG}`，本仓库默认即
 `docker.cnb.cool/doc5/lnmp:php8` 这种形式。
@@ -83,6 +87,18 @@ compose 模板中 `image:` 与 `build:` 同时存在时，`--build` 会构建并
 
 ### php7-fpm / php5-fpm
 
+两个版本都已 EOL，PHP2Shell（CVE-2026-109618/109619）没有官方修复版，所以镜像改成
+**从 php.net 官方源码重编译**，扩展也从同一份补丁后源码树编出来：
+
+1. `build-php-src.sh` 下载官方源码并按公布的 SHA256 校验，打 `patches/` 里的补丁后按
+   官方 docker-library 的 configure 参数重编 php-fpm，再把补丁后的源码树回填成
+   `docker-php-ext-*` 用的 `php.tar.xz`。
+2. 构建期两道校验：补丁未落地即失败、编出来的二进制版本/关键扩展不对即失败。
+3. 其余扩展安装同 php8，另加 `mcrypt`。
+
+补丁行为变化（worker 直接 `_exit(1)`、`session.upload_progress` 关闭等）见
+[README 的安全一节](../README.md#七安全php2shellcve-2026-109618--cve-2026-109619)。
+
 老版本的 PECL REST 元数据部分已下线 (`does not have REST info xml`)，所以
 `mcrypt-1.0.3`、`redis-5.1.1`、`imagick-3.4.4` 改为 `https://pecl.php.net/get/<file>.tgz` 直链安装。
 PECL 安装器不认 `https://` 直链本身，需要剥成 `pecl.php.net/get/<file>` 形式——
@@ -107,14 +123,20 @@ PECL 安装器不认 `https://` 直链本身，需要剥成 `pecl.php.net/get/<f
 
 `.cnb.yml`：
 
-| 分支 | 平台 | 命令 |
-|---|---|---|
-| `main` | `linux/amd64` | `BUILD_PLATFORM=linux/amd64 ./build.sh` |
-| `arm` | `linux/arm64` | `BUILD_PLATFORM=linux/arm64 ./build.sh` |
+每个分支两条 job 并行，各跑一次 `build.sh`，用 `CNB_SKIP_DIRS` 互斥目录：
 
+| 分支 | job | 命令 |
+|---|---|---|
+| `main` | php5 / php7（amd64） | `BUILD_PLATFORM=linux/amd64 CNB_SKIP_DIRS=php8-fpm,postgres16 ./build.sh` |
+| `main` | php8 / postgres16（amd64） | `BUILD_PLATFORM=linux/amd64 CNB_SKIP_DIRS=php5-fpm,php7-fpm ./build.sh` |
+| `arm` | php5 / php7（arm64） | `BUILD_PLATFORM=linux/arm64 CNB_SKIP_DIRS=php8-fpm,postgres16 ./build.sh` |
+| `arm` | php8 / postgres16（arm64） | `BUILD_PLATFORM=linux/arm64 CNB_SKIP_DIRS=php5-fpm,php7-fpm ./build.sh` |
+
+- 拆两条的原因：php5/php7 要重编译内核，单镜像 15~25 分钟，与 php8/postgres 串在一条
+  job 里会逼近 Job 上限、且一处失败全挂。目录清单仍只由 `build.sh` 维护。
 - 只在 push 时触发，不挂 PR——全量构建太重。
 - `timeout: 4h` 同时放大「无输出超时」与「Job 最长执行」：
-  php5/php7 的 pecl 编译段有长时间无输出窗口，不声明会被误杀。
+  php5/php7 的源码重编译 + pecl 编译段有长时间无输出窗口，不声明会被误杀。
 - 要临时改成多架构 manifest，把 script 里的 `BUILD_PLATFORM` 换成
   `BUILD_PLATFORMS=linux/amd64,linux/arm64` 即可。
 

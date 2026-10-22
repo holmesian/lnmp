@@ -1,0 +1,14 @@
+# php5-fpm / php7-fpm 的构建上下文是仓库根（要用根目录的 build-php-src.sh），
+# 这里排除与编译无关的大件，避免上下文臃肿 / 误把本地文件塞进镜像
+.git
+.github
+.cnb.yml
+*.md
+docker-compose.yml
+docker-compose.yml.sample
+init.sh
+.env
+.env.sample
+etc
+postgres16
+php8-fpm
