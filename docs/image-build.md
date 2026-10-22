@@ -123,22 +123,26 @@ PECL 安装器不认 `https://` 直链本身，需要剥成 `pecl.php.net/get/<f
 
 `.cnb.yml`：
 
-每个分支两条 job 并行，各跑一次 `build.sh`，用 `CNB_SKIP_DIRS` 互斥目录：
+`main` 分支三条 job 并行，各跑一次 `build.sh`，用 `CNB_SKIP_DIRS` 互斥目录；
+三条 job 产出的都是**双架构 manifest**（amd64 + arm64 一份 tag）：
 
 | 分支 | job | 命令 |
 |---|---|---|
-| `main` | php5 / php7（amd64） | `BUILD_PLATFORM=linux/amd64 CNB_SKIP_DIRS=php8-fpm,postgres16 ./build.sh` |
-| `main` | php8 / postgres16（amd64） | `BUILD_PLATFORM=linux/amd64 CNB_SKIP_DIRS=php5-fpm,php7-fpm ./build.sh` |
-| `arm` | php5 / php7（arm64） | `BUILD_PLATFORM=linux/arm64 CNB_SKIP_DIRS=php8-fpm,postgres16 ./build.sh` |
-| `arm` | php8 / postgres16（arm64） | `BUILD_PLATFORM=linux/arm64 CNB_SKIP_DIRS=php5-fpm,php7-fpm ./build.sh` |
+| `main` | php5（双架构） | `BUILD_PLATFORMS=linux/amd64,linux/arm64 CNB_SKIP_DIRS=php7-fpm,php8-fpm,postgres16 ./build.sh` |
+| `main` | php7（双架构） | `BUILD_PLATFORMS=linux/amd64,linux/arm64 CNB_SKIP_DIRS=php5-fpm,php8-fpm,postgres16 ./build.sh` |
+| `main` | php8 / postgres16（双架构） | `BUILD_PLATFORMS=linux/amd64,linux/arm64 CNB_SKIP_DIRS=php5-fpm,php7-fpm ./build.sh` |
 
-- 拆两条的原因：php5/php7 要重编译内核，单镜像 15~25 分钟，与 php8/postgres 串在一条
-  job 里会逼近 Job 上限、且一处失败全挂。目录清单仍只由 `build.sh` 维护。
+- 拆三条的原因：php5/php7 要重编译内核，amd64 单镜像 15~25 分钟，arm64 走 QEMU 模拟
+  编译要慢数倍，两个合在一条 job 里会逼近 4h 上限、且一处失败全挂。目录清单仍只由
+  `build.sh` 维护。
 - 只在 push 时触发，不挂 PR——全量构建太重。
 - `timeout: 4h` 同时放大「无输出超时」与「Job 最长执行」：
-  php5/php7 的源码重编译 + pecl 编译段有长时间无输出窗口，不声明会被误杀。
-- 要临时改成多架构 manifest，把 script 里的 `BUILD_PLATFORM` 换成
-  `BUILD_PLATFORMS=linux/amd64,linux/arm64` 即可。
+  php5/php7 的源码重编译 + pecl 编译段有长时间无输出窗口，不声明会被误杀；
+  arm64 那份还要过 QEMU 模拟编译。
+- 历史坑（EAS-8371 收口时修）：早先是「分支即架构」（main 推 amd64、arm 分支推 arm64、
+  tag 同名）。单架构 index 后推的整份覆盖先推的，arm 分支自身又跑不起来（停在
+  `5cceeb7`，连续两次 error），arm64 一度完全取不到。故改 main 单分支出双架构：
+  一个 tag 只有一个生产者，不会互相覆盖。arm 分支已不再承担产出职责。
 
 ### GitHub Actions（备份通道）
 
@@ -157,7 +161,7 @@ PECL 安装器不认 `https://` 直链本身，需要剥成 `pecl.php.net/get/<f
 | `error: '<ext>' does not exist` | `pecl install` 多包写法，拆成逐个安装 |
 | 构建到一半 `FATAL: pdftoppm 未落入...` | poppler-utils 装失败或被 `apt-get purge --auto-remove` 误删，看上面的 apt 段 |
 | `FATAL: ext-pdo_pgsql 未加载` | 基础镜像变更或扩展安装段失败，比对 `php -m` 输出 |
-| `no matching manifest for linux/arm64` | 该 tag 是单架构，用多架构 manifest 或先在本机构建 |
+| `no matching manifest for linux/arm64` | 该 tag 缺 arm64 那份：确认是双架构 manifest（`docker buildx imagetools inspect`），否则先在本机构建 |
 | push 报 401/403 | 未登录或令牌无权限：流水线用内置凭据，本地用 `gitTOKEN=...` |
 | 推到错误仓库 | 设置了 `LNMP_REPO` 之外的仓库；显式 `LNMP_REPO=doc5/lnmp` |
 | arm 机器上跑得很慢 | 大概率在用 amd64 镜像走模拟，`docker image inspect` 看 `Architecture` |
