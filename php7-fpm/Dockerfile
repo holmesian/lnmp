@@ -88,7 +88,10 @@ RUN sed -i '/debian-security/d' /etc/apt/sources.list \
     && pecl install https://pecl.php.net/get/mcrypt-1.0.3.tgz \
     && pecl install https://pecl.php.net/get/redis-5.1.1.tgz \
     && docker-php-ext-enable gd imagick mcrypt redis \
-    && apt-get upgrade -y --allow-unauthenticated \
+    # 不再 apt-get upgrade（EAS-8371 双架构）：arm64 那份走 QEMU 模拟，upgrade 会升到
+    # libc-bin，其 post-install 脚本在模拟层直接段错误（qemu: uncaught target signal 11
+    # → dpkg error → exit 100），整条构建挂掉；且构建层里做全量 upgrade 本身不可复现
+    # （同一 Dockerfile 隔天产物就不同），需要新包应升基础镜像 tag。php5 本就没有这一步。
     && apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false \
     && rm -r /var/lib/apt/lists/*
 
