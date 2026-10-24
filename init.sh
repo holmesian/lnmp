@@ -32,37 +32,28 @@ case "$ARCH_RAW" in
 esac
 echo "检测到系统架构: $ARCH_RAW  ->  目标平台: $PLATFORM"
 
-# ---------- 2. 镜像前缀 (CNB 制品库 或 公共镜像) ----------
+# ---------- 2. 镜像默认来源：docker.cnb.cool/doc5/lnmp ----------
+# 仓库自构建镜像（php5/7/8、postgres16）统一默认取自该 CNB 制品库（多架构 manifest）。
+# REG_PREFIX 仅用于判断「是否在 CNB 流水线内」——决定了生成的 compose 是否附带本地
+# build: 段（流水线内由 build.sh 推镜像，不需要 build 段；本地则附带，便于 --build 现建）。
+REG_PREFIX=""
 if [ -n "${CNB_DOCKER_REGISTRY:-}" ] && [ -n "${CNB_REPO_SLUG_LOWERCASE:-}" ]; then
   REG_PREFIX="${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}"
-  echo "使用 CNB 制品库镜像前缀: $REG_PREFIX"
-else
-  REG_PREFIX=""
-  echo "未检测到 CNB 环境变量，php-fpm 默认使用 holmesian/* 公共镜像"
 fi
+echo "php-fpm / postgresql 默认镜像来源: docker.cnb.cool/doc5/lnmp"
 
 # 返回 php-fpm 镜像【在 compose 中的表达式】（延迟到 compose 读取 .env 时求值，
-# 这样 .env 里的 PHP5_IMAGE / PHP7_IMAGE / PHP8_IMAGE 才会生效）。
-# 用途：本地 arm64 自建镜像单独打标签（如 holmesian/php8-fpm:arm64），
-# 避免与 Docker Hub 上 amd64 的 holmesian/php8-fpm:latest 混淆。
+# 这样 .env 里的 PHP5_IMAGE / PHP7_IMAGE / PHP8_IMAGE 才会生效，可覆盖默认）。
 php_image_expr() {
   local ver="$1"
-  if [ -n "$REG_PREFIX" ]; then
-    printf '${PHP%s_IMAGE:-%s:php%s}' "$ver" "$REG_PREFIX" "$ver"
-  else
-    printf '${PHP%s_IMAGE:-holmesian/php%s-fpm:latest}' "$ver" "$ver"
-  fi
+  printf '${PHP%s_IMAGE:-docker.cnb.cool/doc5/lnmp:php%s}' "$ver" "$ver"
 }
 
 # 返回 postgresql 镜像【在 compose 中的表达式】：默认走本仓库 postgres16/ 构建推送的
-# docker.cnb.cool/doc5/lnmp:postgres16（见 build.sh；内置 pgvector + postgresql.conf，
-# EAS-8371 迁移），PG16_IMAGE 可覆盖。
+# docker.cnb.cool/doc5/lnmp:postgres16（见 build.sh；内置 pgvector + postgresql.conf），
+# PG16_IMAGE 可覆盖。
 pg_image_expr() {
-  if [ -n "$REG_PREFIX" ]; then
-    printf '${PG16_IMAGE:-%s:postgres16}' "$REG_PREFIX"
-  else
-    printf '${PG16_IMAGE:-docker.cnb.cool/doc5/lnmp:postgres16}'
-  fi
+  printf '${PG16_IMAGE:-docker.cnb.cool/doc5/lnmp:postgres16}'
 }
 
 # 根据版本返回本地构建目录（单分支统一后 php8 只有一个目录）

@@ -1,7 +1,7 @@
 name: Docker Image CI
 
 # 备用构建通道（GitHub 侧，仅 amd64）：把 php*-fpm 镜像推到 Docker Hub
-# （holmesian/php<版本>-fpm）。主通道是 CNB：main 分支产 amd64、arm 分支产 arm64。
+# （holmesian/php<版本>-fpm），作镜像不可达时的兜底。主通道是 CNB：main 分支产双架构。
 on:
   push:
     branches: [ main, arm ]

@@ -144,10 +144,11 @@ PECL 安装器不认 `https://` 直链本身，需要剥成 `pecl.php.net/get/<f
   `5cceeb7`，连续两次 error），arm64 一度完全取不到。故改 main 单分支出双架构：
   一个 tag 只有一个生产者，不会互相覆盖。arm 分支已不再承担产出职责。
 
-### GitHub Actions（备份通道）
+### GitHub Actions（备用通道，仅 amd64）
 
-`.github/workflows/docker-image.yml` 把 `php*-fpm` 推到 Docker Hub
-（`holmesian/php5-fpm` / `php7-fpm` / `php8-fpm`，`:latest`，仅 amd64）。
+`.github/workflows/docker-image.yml` 把 `php*-fpm` 额外推到 Docker Hub
+（`holmesian/php5-fpm` / `php7-fpm` / `php8-fpm`，`:latest`，仅 amd64），作为镜像不可达时的兜底。
+默认运行不依赖此通道（默认镜像来自 `docker.cnb.cool/doc5/lnmp`）。
 触发：push `main` / `arm`，或手动 `workflow_dispatch`。需要 secret `DOCKER_HUB_PWD`。
 
 它不构建 postgres16，也不产 arm 镜像——需要这些请走 CNB。

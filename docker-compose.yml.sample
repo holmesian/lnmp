@@ -3,12 +3,9 @@
 # 直接复制为 docker-compose.yml 亦可，需配合 .env 使用；变量说明见 .env.sample。
 #
 # 默认栈: nginx + php8-fpm + postgresql + redis（mysql 为可选组件，已注释在文末）
-# php-fpm 镜像默认使用 holmesian/* 公共镜像，并带 build 上下文，
-# 因此 `docker compose up -d --build` 会按当前架构（含 Apple Silicon arm64）本地构建。
-# 在 CNB 流水线中由 build.sh 构建推送后，镜像地址为
-# ${CNB_DOCKER_REGISTRY}/${CNB_REPO_SLUG_LOWERCASE}:php8。
-# postgresql 镜像默认使用本仓库 postgres16/ 构建推送的
-# docker.cnb.cool/doc5/lnmp:postgres16（同样带 build 上下文，可本地构建）。
+# php-fpm / postgresql 镜像默认取自 docker.cnb.cool/doc5/lnmp（多架构 manifest，
+# 由 build.sh 构建推送；nginx / redis 为官方公共镜像）。
+# 附带 build: 上下文，故 `docker compose up -d --build` 会按当前架构（含 arm64）本地构建。
 services:
     nginx:
         image: nginx:stable-alpine
@@ -31,8 +28,8 @@ services:
           - default
 
     php8-fpm:
-        # 本地自建镜像建议用 PHP8_IMAGE 指定独立标签（如 holmesian/php8-fpm:arm64）
-        image: ${PHP8_IMAGE:-holmesian/php8-fpm:latest}
+        # 默认镜像 docker.cnb.cool/doc5/lnmp:php8；本地自建用 PHP8_IMAGE 覆盖
+        image: ${PHP8_IMAGE:-docker.cnb.cool/doc5/lnmp:php8}
         build:
           context: ./php8-fpm
         container_name: php8-fpm

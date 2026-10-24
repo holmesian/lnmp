@@ -92,9 +92,9 @@ BUILD_PLATFORMS=linux/amd64,linux/arm64 ./build.sh php8-fpm php8
 
 - Docker Desktop for Mac 默认跑 arm64 容器，`uname -m` 在容器内是 `aarch64`，
   `build.sh` 会产 `linux/arm64`，符合预期。
-- Docker Hub 的 `holmesian/php8-fpm:latest` 是历史 amd64 镜像。不显式 `--build` 时
-  compose 会拉它，然后走模拟层，表现为「慢 + 偶发扩展异常」。
-  本机开发在 `.env` 里指定自建 tag（如 `PHP8_IMAGE=holmesian/php8-fpm:arm64`）即可避开。
+- 默认镜像 `docker.cnb.cool/doc5/lnmp:php8` 已是双架构 manifest，docker 自动挑 arm64 层，
+  无需 `--platform`，也不会再踩「amd64 镜像走模拟层变慢」的坑。
+  需要本机现建时：`docker compose up -d --build php8-fpm`（init.sh 本地生成带 build 段）。
 - 需要在本机产 amd64 镜像给 x86 服务器用时：
 
 ```bash
