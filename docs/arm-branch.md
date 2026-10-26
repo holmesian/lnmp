@@ -51,9 +51,8 @@ arm64 不需要单独一份 Dockerfile，`--platform` 就够了。
 arm64 是「源上有没有这个架构的包」最容易出问题的地方，四条自检都在构建期拦：
 
 - **php8**：PHP 版本必须 ≥ 8.4（`PHP_VERSION` 是可被改掉的口子，退回 8.2 就丢了
-  PHP2Shell 官方修复）；`max_multipart_body_parts` 必须存在；
-  `session.upload_progress.enabled` 必须为 Off；`pdftotext` / `pdftoppm` 必须落位；
-  `ext-curl` / `ext-pdo_pgsql` 必须加载。
+  PHP2Shell 官方修复）；`max_multipart_body_parts` 必须存在；`pdftotext` / `pdftoppm`
+  必须落位；`ext-curl` / `ext-pdo_pgsql` 必须加载。
 - **php5 / php7**：源码 SHA256 校验、补丁落地校验（`zend_mm_safe_error_ex`）、
   编出来的二进制版本与关键扩展校验。
 - **postgres16**：`/usr/share/postgresql/16/extension/vector.control` 必须存在

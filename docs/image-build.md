@@ -84,8 +84,9 @@ compose 模板中 `image:` 与 `build:` 同时存在时，`--build` 会构建并
    缺任何一个直接 `exit 1`——这类缺失在运行期表现为晦涩的 `command not found`
    或 composer 的 `Problem 1`，故落位即判死。
 4. PHP2Shell 自检：PHP 版本必须 ≥ 8.4（`PHP_VERSION` 可被 `--build-arg` 改掉，退回 8.2
-   就丢了官方修复），且 `max_multipart_body_parts` 必须存在、`session.upload_progress.enabled`
-   必须为 Off。
+   就丢了官方修复），且 `max_multipart_body_parts` 必须存在。
+   （`session.upload_progress.enabled` 在官方 8.4 上仍是 On，不作判死条件——它的利用路径
+   正是本 CVE 修掉的那条内存超限清理路径。）
 5. 装 composer，packagist 指向 `mirrors.aliyun.com/composer`（`packagist.phpcomposer.com` 已停同步）。
 
 ### php7-fpm / php5-fpm

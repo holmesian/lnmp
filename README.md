@@ -221,8 +221,8 @@ php-fpm 受影响，且官方**只为仍维护的版本发修复版**：5.6 / 7.
 补丁放在各自 `patches/`（来源 <https://github.com/Qsnh/php2shell-fixed>），
 `build-php-src.sh` 下载源码、校验 SHA256、打补丁后按官方 docker-library 参数重编。
 `php8-fpm` 默认 `PHP_VERSION=8.4`（官方修复版的分支下限），跟官方修复版即可。
-该目录**不允许退回 8.2 及更早**——构建期有版本判死（`< 8.4` 直接 fail）、`max_multipart_body_parts` 存在性校验与 `session.upload_progress.enabled` 必须为 Off 的校验，
-免得 `--build-arg PHP_VERSION` 一改就悄悄退回未修复状态。
+该目录**不允许退回 8.2 及更早**——构建期有版本判死（`< 8.4` 直接 fail）与
+`max_multipart_body_parts` 存在性校验，免得 `--build-arg PHP_VERSION` 一改就悄悄退回未修复状态。
 
 补丁带来的行为变化（业务侧需知）：
 

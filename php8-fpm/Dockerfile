@@ -80,13 +80,14 @@ RUN apt-get update  \
            echo "FATAL: PHP ${v} 不含 PHP2Shell(CVE-2026-109618/109619) 官方修复，请用 PHP_VERSION>=8.4"; exit 1; \
          fi; \
          echo "[build] PHP ${v} 属官方修复分支（PHP2Shell 已修）"; } \
-    # 官方修复引入的指令与行为：max_multipart_body_parts 存在即说明 multipart 分段限制已生效；
-    # session.upload_progress 应为 Off（补丁关掉了这条利用链）。
+    # 官方修复引入的指令：max_multipart_body_parts 存在，即说明基础镜像带着 multipart 分段
+    # 限制（默认 max_input_vars + max_file_uploads）。
+    # 只校验这一条，不校验 session.upload_progress.enabled —— 实测官方 php:8.4-fpm 上它是 On，
+    # 按「必须为 Off」判死会让正确版本构建失败（arm64 首轮 job 就是这么红的）。
+    # 它的利用条件依赖内存超限时的清理路径，而这条路径正是本 CVE 修掉的东西，故 On 无害。
     && php -r 'exit(ini_get("max_multipart_body_parts") === false ? 1 : 0);' \
        || { echo "FATAL: 缺少 max_multipart_body_parts（基础镜像不是 PHP2Shell 修复版）"; exit 1; } \
-    && php -r 'exit(ini_get("session.upload_progress.enabled") ? 1 : 0);' \
-       || { echo "FATAL: session.upload_progress.enabled 仍为 On（PHP2Shell 修复未生效）"; exit 1; } \
-    && echo "[build] PHP2Shell 缓解指令已生效（max_multipart_body_parts / upload_progress=Off）"
+    && echo "[build] PHP2Shell 缓解指令已就位（max_multipart_body_parts）"
 
 # Donwload and install composer
 # packagist 镜像走 mirrors.aliyun.com：原 packagist.phpcomposer.com 已停止同步
