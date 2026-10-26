@@ -41,13 +41,17 @@ COPY postgresql.conf /etc/postgresql/postgresql.conf
 #   - postgresql.conf 必须落在 CMD 指定的路径，且能读到本仓库那份的标志性指令
 # arm64 侧尤其要判：pgvector 走 PGDG 源，源上没有 aarch64 的包时 apt 会静默装个空的
 # postgresql-16-pgvector 依赖集合，不校验就一路绿到运行期。
-RUN test -f /usr/share/postgresql/16/extension/vector.control \
-      || { echo "FATAL: pgvector 未装入（PGDG 源的 postgresql-16-pgvector 缺失，arm64 需确认源上有该架构包）"; exit 1; } \
+# 扩展目录用 pg_config --sharedir 定位而不是写死路径：官方 postgres 镜像是源码构建，
+# sharedir 在 /usr/local/share/postgresql；PGDG 的 deb 包按 Debian 布局装到
+# /usr/share/postgresql/16。写死任一路径都会在另一种布局上误判失败。
+RUN sharedir="$(pg_config --sharedir)"; \
+    test -f "${sharedir}/extension/vector.control" \
+      || { echo "FATAL: pgvector 未装入 ${sharedir}/extension（PGDG 的 postgresql-16-pgvector 缺失，arm64 需确认源上有该架构包）"; exit 1; } \
     && test -f /etc/postgresql/postgresql.conf \
       || { echo "FATAL: postgresql.conf 未落入镜像（COPY 段失败）"; exit 1; } \
     && grep -q 'log_min_duration_statement' /etc/postgresql/postgresql.conf \
       || { echo "FATAL: postgresql.conf 内容异常（不是本仓库那份）"; exit 1; } \
-    && echo "[build] pgvector + postgresql.conf 已就位"
+    && echo "[build] pgvector (${sharedir}/extension) + postgresql.conf 已就位"
 
 # 由官方 entrypoint 透传 -c config_file 到 postgres；POSTGRES_PASSWORD / POSTGRES_USER /
 # POSTGRES_DB 仍由 entrypoint 用于首次 initdb，不受 config_file 影响。

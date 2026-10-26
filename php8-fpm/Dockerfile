@@ -45,7 +45,14 @@ RUN apt-get update  \
     && docker-php-ext-enable redis \
     && pecl install imagick \
     && docker-php-ext-enable imagick \
-    && pecl install mongodb \
+    # mongodb 带重试（EAS-8371）：pecl 默认通道偶发 "No releases available for package
+    # pecl.php.net/mongodb"（同一 job 里 redis / imagick 都装得好好的，上游元数据瞬时解析
+    # 失败，重跑就好）。这条不该让整条构建红，故装三次、逐次退避；仍失败才真算构建失败，
+    # 不会静默少装一个扩展。
+    && { for i in 1 2 3; do \
+           pecl install mongodb && break; \
+           echo "[build] mongodb 第 ${i} 次安装失败，退避重试"; sleep $((i * 15)); \
+         done; pecl list | grep -q '^mongodb '; } \
     && docker-php-ext-enable mongodb \
     && apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false \
     && rm -r /var/lib/apt/lists/* \

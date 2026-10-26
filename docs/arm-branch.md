@@ -55,9 +55,9 @@ arm64 是「源上有没有这个架构的包」最容易出问题的地方，�
   必须落位；`ext-curl` / `ext-pdo_pgsql` 必须加载。
 - **php5 / php7**：源码 SHA256 校验、补丁落地校验（`zend_mm_safe_error_ex`）、
   编出来的二进制版本与关键扩展校验。
-- **postgres16**：`/usr/share/postgresql/16/extension/vector.control` 必须存在
-  （PGDG 源上缺 aarch64 包时会静默装空，只有校验能拦）、`postgresql.conf` 必须落在
-  CMD 指定的路径。
+- **postgres16**：`$(pg_config --sharedir)/extension/vector.control` 必须存在
+  （用 pg_config 定位，不写死路径 —— 官方镜像是源码构建，PGDG 的 deb 是 Debian 布局）、
+  `postgresql.conf` 必须落在 CMD 指定的路径。
 
 ## 用起来
 
