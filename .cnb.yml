@@ -1,61 +1,50 @@
-# CNB 云原生构建配置
+# CNB 云原生构建配置 —— arm 分支：单产 linux/arm64
 #
-# 架构策略（EAS-8371 收口）：main 分支一次产【双架构 manifest】——同一个 tag 底下
-# 同时挂 linux/amd64 与 linux/arm64，由 docker 按拉取方机器自动挑。
+# 两个分支的分工（EAS-8371 收口后的形态）：
+#   - main 分支：一次产【双架构 manifest】，amd64 + arm64 同挂一个 tag，主要产出通道。
+#   - arm 分支（本分支）：只产【单架构 linux/arm64】。存在的意义是 arm64 原生构建
+#     —— 双架构里的 arm64 那份走 QEMU 模拟编译，php5/php7 还要从源码重编内核，
+#     慢且脆弱；本分支用原生 arm64 节点重活重做一遍，作为 arm64 侧的修复/刷新通道。
 #
-# 此前是「分支即架构」（main 产 amd64、arm 分支产 arm64、tag 同名）：两条流水线各推
-# 一份【单架构】index，同名 tag 后推的整份覆盖先推的 —— 06:48 那轮还在线的双架构
-# manifest 就是被 main 的单架构推送覆盖掉的，而 arm 分支自身一直跑不起来（停在
-# 5cceeb7，最近两次流水线均 error），结果 arm64 镜像一度完全取不到。
-# 故改为 main 单分支出双架构：一个 tag 只有一个生产者，不存在互相覆盖。
+# 两条分支推的是【同名 tag】（php5 / php7 / php8 / postgres16），所以：
+#   - 本分支产出是单架构 index，会整体替换掉 main 挂的双架构 index；
+#   - main 下一次构建又会把双架构盖回来。
+# 换言之不要在两条分支间反复触发，谁最后跑谁定形。arm64 侧需要刷新时用本分支，
+# 刷完要恢复双架构就重跑一次 main。
 #
-# 注意：arm 分支的流水线若再跑，仍会用单架构 index 覆盖这里的双架构 tag。该分支
-# 已不再承担产出职责（其 .cnb.yml 为分支自有副本，本文件不删它），勿再触发/修复。
-#
-# 架构来源：显式钉 BUILD_PLATFORMS，不由宿主架构推导，避免节点异构时漏架构。
-# arm64 走 QEMU 模拟编译（php5/php7 还要从源码重编 PHP 内核），故单 job 上限 4h。
+# 平台一律显式钉 BUILD_PLATFORMS=linux/arm64，不由宿主架构推导（build.sh 另有
+# 分支架构锁兜底，防手工执行时产错架构）。php5/php7 源码编译 + QEMU 无关的原生
+# 编译仍有长静默窗口，故 timeout 4h。
 #
 # 镜像 tag：目录名推导（php5-fpm -> php5，postgres16 -> postgres16）。
-#
-# 不用 PR 触发：镜像构建是重活（双架构更久），PR 阶段只做配置走查，
-# 合并/推送后在分支上产出镜像即可 —— 此前的 PR 触发会让每个 PR 额外跑一遍全量构建。
-#
-# 三条 job 并行：php5/php7 的 Dockerfile 要从官方源码重编译 PHP 内核（PHP2Shell
-# CVE-2026-109618/109619，见各目录 Dockerfile 注释），amd64 单镜像 15~25 分钟，
-# arm64 那份走 QEMU 模拟编译要慢数倍 —— php5 与 php7 各拆一条 job，避免两条合起来
-# 逼近 4h 上限、且一处失败全挂。三条 job 各跑一个 build.sh 全量入口，用 CNB_SKIP_DIRS
-# 把其余目录排除掉 —— 一条命令走完全部镜像的构建与推送，目录清单仍只有 build.sh
-# 一处维护（三条 job 推的是不同 tag，不存在互相覆盖）。
+# 不用 PR 触发：镜像构建是重活，PR 阶段只做配置走查。
 
-main:
+arm:
   push:
-    - name: 镜像构建 php5（内核已打 CVE-2026 补丁）
+    - name: 镜像构建 php5（arm64 原生，内核已打 CVE-2026 补丁）
       services:
         - docker
       stages:
-        - name: php5 (linux/amd64 + linux/arm64)
-          # 声明后同时放大「无输出超时」(默认 10min) 与「Job 最长执行」(默认 2h)：
-          # php5/php7 的源码重编译 + pecl 编译段存在长时间无输出窗口，不声明会被误杀；
-          # arm64 那份还要过 QEMU 模拟编译，故放宽到 4h。
+        - name: php5 (linux/arm64)
           timeout: 4h
           script:
             - chmod +x build.sh
-            - BUILD_PLATFORMS=linux/amd64,linux/arm64 CNB_SKIP_DIRS=php7-fpm,php8-fpm,postgres16 ./build.sh
-    - name: 镜像构建 php7（内核已打 CVE-2026 补丁）
+            - BUILD_PLATFORMS=linux/arm64 CNB_SKIP_DIRS=php7-fpm,php8-fpm,postgres16 ./build.sh
+    - name: 镜像构建 php7（arm64 原生，内核已打 CVE-2026 补丁）
       services:
         - docker
       stages:
-        - name: php7 (linux/amd64 + linux/arm64)
+        - name: php7 (linux/arm64)
           timeout: 4h
           script:
             - chmod +x build.sh
-            - BUILD_PLATFORMS=linux/amd64,linux/arm64 CNB_SKIP_DIRS=php5-fpm,php8-fpm,postgres16 ./build.sh
-    - name: 镜像构建（php8 / postgres16）
+            - BUILD_PLATFORMS=linux/arm64 CNB_SKIP_DIRS=php5-fpm,php8-fpm,postgres16 ./build.sh
+    - name: 镜像构建（php8 / postgres16，arm64 原生）
       services:
         - docker
       stages:
-        - name: php8 / postgres16 (linux/amd64 + linux/arm64)
+        - name: php8 / postgres16 (linux/arm64)
           timeout: 4h
           script:
             - chmod +x build.sh
-            - BUILD_PLATFORMS=linux/amd64,linux/arm64 CNB_SKIP_DIRS=php5-fpm,php7-fpm ./build.sh
+            - BUILD_PLATFORMS=linux/arm64 CNB_SKIP_DIRS=php5-fpm,php7-fpm ./build.sh

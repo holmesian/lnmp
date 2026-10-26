@@ -13,12 +13,16 @@
 #   - postgres16 tag 与 docker-compose.yml.sample 的默认 postgres 镜像取值
 #     （${PG16_IMAGE:-docker.cnb.cool/doc5/lnmp:postgres16}）保持一致。
 #
-# 目标架构:
-#   - 默认取【当前机器架构】(uname -m)，不再按分支区分 —— 本仓库为单分支统一结构。
-#   - 跨架构构建可用环境变量覆盖：
-#       BUILD_PLATFORM=linux/amd64                        # 单个平台
-#       BUILD_PLATFORMS=linux/amd64,linux/arm64           # 多平台（buildx 多架构 manifest）
-#   - 请求平台与宿主架构不一致（或指定了多平台）时自动走 docker buildx。
+# 目标架构（三层优先级，高者胜）:
+#       BUILD_PLATFORMS=linux/amd64,linux/arm64   # 多平台（buildx 多架构 manifest）
+#       BUILD_PLATFORM=linux/arm64                # 单个平台
+#       ARCH_LOCK（按分支）：arm 分支锁 linux/arm64，其余分支不锁
+#       当前机器架构（uname -m）
+#   - arch_lock(): arm 分支是「arm 单架构产出通道」（arm 分支的 .cnb.yml 以
+#     BUILD_PLATFORMS=linux/arm64 覆盖，此处只是兜底，防手工执行时按宿主架构产错架构，
+#     把 amd64 层推进 arm 的分支 tag）。CNB_BRANCH 优先，本地回退 git 当前分支。
+#     想在该分支上产别的架构时显式给 BUILD_PLATFORM(S) 即可，环境变量优先级更高。
+#   - 请求平台与宿主架构不一致（或指定了多平台）时自动走 buildx。
 #
 # 构建上下文:
 #   - php5-fpm / php7-fpm 的 Dockerfile 要用仓库根的 build-php-src.sh（自编译内核打
@@ -56,11 +60,26 @@ case "${HOST_RAW}" in
   *)             HOST_ARCH="amd64" ;;
 esac
 
-# 优先级: BUILD_PLATFORMS > BUILD_PLATFORM > 当前机器架构
+# 分支架构锁：arm 分支只产 linux/arm64（见上方「目标架构」注释）
+arch_lock() {
+  local branch="${CNB_BRANCH:-}"
+  if [ -z "${branch}" ]; then
+    branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+  fi
+  case "${branch}" in
+    arm|arm/*) echo "linux/arm64" ;;
+    *)         echo "" ;;
+  esac
+}
+ARCH_LOCK="$(arch_lock)"
+
+# 优先级: BUILD_PLATFORMS > BUILD_PLATFORM > ARCH_LOCK > 当前机器架构
 if [ -n "${BUILD_PLATFORMS:-}" ]; then
   PLATFORMS="${BUILD_PLATFORMS}"
 elif [ -n "${BUILD_PLATFORM:-}" ]; then
   PLATFORMS="${BUILD_PLATFORM}"
+elif [ -n "${ARCH_LOCK}" ]; then
+  PLATFORMS="${ARCH_LOCK}"
 else
   PLATFORMS="linux/${HOST_ARCH}"
 fi
@@ -74,7 +93,7 @@ if [ "${NEED_BUILDX}" -eq 0 ] && ! printf '%s' "${PLATFORMS}" | tr -d ' ' | grep
   NEED_BUILDX=1
 fi
 
-echo "宿主架构: ${HOST_RAW} (${HOST_ARCH})   目标平台: ${PLATFORMS}"
+echo "宿主架构: ${HOST_RAW} (${HOST_ARCH})   目标平台: ${PLATFORMS}${ARCH_LOCK:+（分支架构锁）}"
 echo "镜像仓库: ${REGISTRY}/${REPO}"
 
 # ---------- 登录 CNB 制品库 ----------

@@ -12,3 +12,4 @@ init.sh
 etc
 postgres16
 php8-fpm
+docs

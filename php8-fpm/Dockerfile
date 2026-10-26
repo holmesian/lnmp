@@ -1,4 +1,6 @@
-# PHP 版本可用 --build-arg PHP_VERSION=8.5 覆盖（已验证 8.4）
+# PHP 版本可用 --build-arg PHP_VERSION=8.5 覆盖。
+# 8.4 是 PHP2Shell（CVE-2026-109618 / CVE-2026-109619）有官方修复版的第一个分支
+# （8.2 位于 EOL 边界、8.1 及更早无修复），故默认钉 8.4 —— 不要退回 8.2 及以下。
 ARG PHP_VERSION=8.4
 FROM php:${PHP_VERSION}-fpm
 
@@ -67,7 +69,24 @@ RUN apt-get update  \
        || { echo "FATAL: ext-curl 未加载（基础镜像变更或 ext 安装段失败）"; exit 1; } \
     && php -m | grep -qi '^pdo_pgsql$' \
        || { echo "FATAL: ext-pdo_pgsql 未加载（docker-php-ext-install 段失败）"; exit 1; } \
-    && echo "[build] ext-curl / ext-pdo_pgsql 已就位（DataStation server 依赖）"
+    && echo "[build] ext-curl / ext-pdo_pgsql 已就位（DataStation server 依赖）" \
+    # 构建期自检（PHP2Shell，EAS-8371）：CVE-2026-109618 / CVE-2026-109619 只在有官方
+    # 修复版的分支上才算「已修」，而 PHP_VERSION 是可被 --build-arg 改掉的口子 —— 一旦有人
+    # 传 8.2 或更早的 tag，镜像会悄悄退回未修复状态（php8 目录不像 php5/php7 有源码编译
+    # 段的补丁校验兜底）。故此处按版本判死：< 8.4 直接失败。
+    && { v="$(php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;')"; \
+         maj="${v%.*}"; min="${v#*.}"; \
+         if [ "$maj" -lt 8 ] || { [ "$maj" -eq 8 ] && [ "$min" -lt 4 ]; }; then \
+           echo "FATAL: PHP ${v} 不含 PHP2Shell(CVE-2026-109618/109619) 官方修复，请用 PHP_VERSION>=8.4"; exit 1; \
+         fi; \
+         echo "[build] PHP ${v} 属官方修复分支（PHP2Shell 已修）"; } \
+    # 官方修复引入的指令与行为：max_multipart_body_parts 存在即说明 multipart 分段限制已生效；
+    # session.upload_progress 应为 Off（补丁关掉了这条利用链）。
+    && php -r 'exit(ini_get("max_multipart_body_parts") === false ? 1 : 0);' \
+       || { echo "FATAL: 缺少 max_multipart_body_parts（基础镜像不是 PHP2Shell 修复版）"; exit 1; } \
+    && php -r 'exit(ini_get("session.upload_progress.enabled") ? 1 : 0);' \
+       || { echo "FATAL: session.upload_progress.enabled 仍为 On（PHP2Shell 修复未生效）"; exit 1; } \
+    && echo "[build] PHP2Shell 缓解指令已生效（max_multipart_body_parts / upload_progress=Off）"
 
 # Donwload and install composer
 # packagist 镜像走 mirrors.aliyun.com：原 packagist.phpcomposer.com 已停止同步

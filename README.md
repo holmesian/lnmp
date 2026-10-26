@@ -8,6 +8,9 @@ nginx + php8/7/5-fpm + postgresql（mysql 可选）+ redis 的 Docker 开发环�
 - **用起来**：站点、PHP 参数、dev/prod 形态按模板管理，配置纳入版本库。
 - **发镜像**：`build.sh` 本地或流水线构建 php-fpm / postgres 镜像，推送 CNB 制品库，x86 与 arm 同一套代码。
 
+> **当前分支是 `arm`**：代码与 main 完全同构，产出平台固定 `linux/arm64`（main 产双架构）。
+> 分工、覆盖关系与自检项见 [docs/arm-branch.md](docs/arm-branch.md)。
+
 ## 目录
 
 ```
@@ -18,7 +21,7 @@ etc/php/                                         php.ini 与 www.conf 的 base/d
 php5-fpm/  php7-fpm/  php8-fpm/                  各版本 Dockerfile（php5/php7 含 patches/，内核源码重编译）
 build-php-src.sh                                 php5/php7 的内核编译脚本（官方源码 + CVE-2026 补丁）
 postgres16/                                      postgres 镜像（Dockerfile + postgresql.conf，内置 pgvector）
-docs/                                            多架构、镜像构建、配置与排障
+docs/                                            多架构、arm 分支、镜像构建、配置与排障
 .cnb.yml / .github/workflows/                    CNB 流水线（主）/ GitHub Docker Hub 备用通道
 ```
 
@@ -57,8 +60,9 @@ docker compose up -d        # 默认从 docker.cnb.cool/doc5/lnmp 拉多架构�
 
 ## 二、镜像与架构
 
-**结论先说：所有本仓库构建的镜像（php5/7/8、postgres16）默认取自 `docker.cnb.cool/doc5/lnmp`，
-同一 tag 是双架构 manifest（amd64 + arm64），在哪台机器上跑 docker 自动挑对应层。**
+**结论先说：所有本仓库构建的镜像（php5/7/8、postgres16）默认取自 `docker.cnb.cool/doc5/lnmp`。
+main 分支产出的同一 tag 是双架构 manifest（amd64 + arm64），在哪台机器上跑 docker 自动挑对应层；
+arm 分支产出的同名 tag 是单架构 `linux/arm64`（两条分支推同名 tag，后跑的整份覆盖，见下方流水线一节）。**
 
 | 目录 | tag | 内容 |
 |---|---|---|
@@ -98,10 +102,17 @@ docker compose up -d --build postgresql
 
 ### 流水线怎么发
 
-`.cnb.yml` 在 `main` 分支 push 时产**双架构 manifest**：php5 / php7 各一条 job，
-php8 / postgres16 一条 job（用 `CNB_SKIP_DIRS` 互斥目录），同一个 tag 底下同时挂
-amd64 与 arm64，不存在互相覆盖（早期「分支即架构」方案因同名 tag 互覆盖、arm 分支
-跑不起来而废弃，见 `docs/multi-arch.md`）。不挂 PR 触发——全量构建太重。
+`.cnb.yml` 按分支分两条通道：
+
+- **main**：push 时产**双架构 manifest**，php5 / php7 各一条 job，php8 / postgres16 一条
+  job（用 `CNB_SKIP_DIRS` 互斥目录），同一个 tag 底下同时挂 amd64 与 arm64。
+- **arm**（本分支）：push 时产**单架构 `linux/arm64`**，同样三条 job 并行，平台显式钉
+  `BUILD_PLATFORMS=linux/arm64` —— 用原生 arm64 节点重活重做 arm64 那份（双架构里的 arm64
+  走 QEMU 模拟，慢且脆）。
+
+两条分支推**同名 tag**，单架构 index 会整份替换双架构 index，所以别来回触发，谁最后跑谁定形
+（早期「分支即架构」方案就是栽在这上面，见 `docs/multi-arch.md` 与 `docs/arm-branch.md`）。
+都不挂 PR 触发——全量构建太重。
 
 ---
 
@@ -209,7 +220,9 @@ php-fpm 受影响，且官方**只为仍维护的版本发修复版**：5.6 / 7.
 本仓库 `php5-fpm`（5.6.40）/ `php7-fpm`（7.4.33）改为**从 php.net 官方源码重编译**，
 补丁放在各自 `patches/`（来源 <https://github.com/Qsnh/php2shell-fixed>），
 `build-php-src.sh` 下载源码、校验 SHA256、打补丁后按官方 docker-library 参数重编。
-`php8-fpm` 默认 8.4，跟官方修复版即可（`docker build --build-arg PHP_VERSION=8.4 ./php8-fpm`）。
+`php8-fpm` 默认 `PHP_VERSION=8.4`（官方修复版的分支下限），跟官方修复版即可。
+该目录**不允许退回 8.2 及更早**——构建期有版本判死（`< 8.4` 直接 fail）、`max_multipart_body_parts` 存在性校验与 `session.upload_progress.enabled` 必须为 Off 的校验，
+免得 `--build-arg PHP_VERSION` 一改就悄悄退回未修复状态。
 
 补丁带来的行为变化（业务侧需知）：
 
@@ -241,6 +254,8 @@ php-fpm 受影响，且官方**只为仍维护的版本发修复版**：5.6 / 7.
 
 - **主通道（CNB）**：push `main` 自动构建推送本仓库全部镜像到 `docker.cnb.cool/doc5/lnmp`
   （双架构），见 `.cnb.yml`。php5/php7（重编译内核，慢）与 php8/postgres16 拆多条 job 并行。
+- **arm64 通道（CNB，本分支）**：push `arm` 产同名单架构 `linux/arm64` tag，原生 arm64 构建。
+  刷完 arm64 侧如需恢复双架构，重跑一次 main。
 - **备用通道（GitHub Actions）**：`.github/workflows/docker-image.yml` 把 `php*-fpm` 额外推到
   Docker Hub（`holmesian/php*-fpm`，仅 amd64），需要仓库 secret `DOCKER_HUB_PWD`。
   默认运行不依赖此通道，仅作镜像不可达时的兜底。

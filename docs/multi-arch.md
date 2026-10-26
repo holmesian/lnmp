@@ -11,10 +11,13 @@
 ```
 Dockerfile（无架构假设，只有 apt 源与编译参数）
    ↑
-build.sh：BUILD_PLATFORMS > BUILD_PLATFORM > uname -m（宿主架构）
+build.sh：BUILD_PLATFORMS > BUILD_PLATFORM > 分支架构锁(arm 分支 -> linux/arm64) > uname -m
    ↑
-.cnb.yml：main 分支钉 linux/amd64 + linux/arm64（双架构 manifest，一次产出）
+.cnb.yml：main 钉 linux/amd64 + linux/arm64（双架构）；arm 钉 linux/arm64（单架构）
 ```
+
+`arm` 分支是 arm64 专用产出通道：代码与 main 同构，只把平台钉成 arm64（原生节点构建），
+它推的同名 tag 是单架构 index，会覆盖 main 挂的双架构 index。详见 [arm-branch.md](arm-branch.md)。
 
 所以：
 
@@ -58,7 +61,10 @@ docker buildx imagetools inspect docker.cnb.cool/doc5/lnmp:php8
 
 > 历史坑（EAS-8371 收口时修）：早先这套是「分支即架构」——main 推 amd64、arm 分支
 > 推 arm64、**同名 tag**。单架构 index 后推的整份覆盖先推的，而 arm 分支自身跑不起来，
-> 结果 arm64 一度完全取不到。故改为 main 单分支出双架构，一个 tag 只有一个生产者。
+> 结果 arm64 一度完全取不到。故改为 main 单分支出双架构。
+>
+> arm 分支后来以「arm64 单架构原生产出通道」的身份恢复，覆盖关系依旧存在（后跑的定形），
+> 只是它自己现在能跑起来了，且构建期自检能拦住「源上缺 aarch64 包」这类静默失败。
 
 ### 2.3 多架构 manifest（推荐给混合集群）
 

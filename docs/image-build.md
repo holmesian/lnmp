@@ -68,7 +68,7 @@ compose 模板中 `image:` 与 `build:` 同时存在时，`--build` 会构建并
 |---|---|---|---|
 | `php5-fpm` | — | — | 无构建参数 |
 | `php7-fpm` | `APT_MIRROR` | `mirrors.aliyun.com` | 改回官方源：`--build-arg APT_MIRROR=deb.debian.org` |
-| `php8-fpm` | `PHP_VERSION` | `8.4` | 已验证 8.4；`--build-arg PHP_VERSION=8.2` 换小版本 |
+| `php8-fpm` | `PHP_VERSION` | `8.4` | 官方修复版分支下限；`< 8.4` 构建期直接判死（PHP2Shell 无修复） |
 | `php8-fpm` | `APT_MIRROR` | `mirrors.aliyun.com` | 同上 |
 | `postgres16` | — | — | pgvector 走 PGDG 源 |
 
@@ -83,7 +83,10 @@ compose 模板中 `image:` 与 `build:` 同时存在时，`--build` 会构建并
 3. 构建期自检：`pdftotext` / `pdftoppm` 必须落位，`ext-curl` / `ext-pdo_pgsql` 必须加载，
    缺任何一个直接 `exit 1`——这类缺失在运行期表现为晦涩的 `command not found`
    或 composer 的 `Problem 1`，故落位即判死。
-4. 装 composer，packagist 指向 `mirrors.aliyun.com/composer`（`packagist.phpcomposer.com` 已停同步）。
+4. PHP2Shell 自检：PHP 版本必须 ≥ 8.4（`PHP_VERSION` 可被 `--build-arg` 改掉，退回 8.2
+   就丢了官方修复），且 `max_multipart_body_parts` 必须存在、`session.upload_progress.enabled`
+   必须为 Off。
+5. 装 composer，packagist 指向 `mirrors.aliyun.com/composer`（`packagist.phpcomposer.com` 已停同步）。
 
 ### php7-fpm / php5-fpm
 
@@ -116,6 +119,9 @@ PECL 安装器不认 `https://` 直链本身，需要剥成 `pecl.php.net/get/<f
   `-c config_file=...` 显式启用（官方镜像源码构建在 `/usr/local/pgsql`，不读该路径）。
 - 为什么不挂载：sibling daemon 场景下 `docker run -v` 的源路径在宿主机解析，
   仓库里的 conf 只存在于构建容器内，bind mount 行不通。
+- 构建期自检：`/usr/share/postgresql/16/extension/vector.control` 必须存在、
+  `postgresql.conf` 必须落在 CMD 指定的 `/etc/postgresql/postgresql.conf`。
+  arm64 尤其要判——PGDG 源上缺 aarch64 包时 apt 会静默装个空壳，只有校验能拦。
 
 ## 发布
 
@@ -131,6 +137,12 @@ PECL 安装器不认 `https://` 直链本身，需要剥成 `pecl.php.net/get/<f
 | `main` | php5（双架构） | `BUILD_PLATFORMS=linux/amd64,linux/arm64 CNB_SKIP_DIRS=php7-fpm,php8-fpm,postgres16 ./build.sh` |
 | `main` | php7（双架构） | `BUILD_PLATFORMS=linux/amd64,linux/arm64 CNB_SKIP_DIRS=php5-fpm,php8-fpm,postgres16 ./build.sh` |
 | `main` | php8 / postgres16（双架构） | `BUILD_PLATFORMS=linux/amd64,linux/arm64 CNB_SKIP_DIRS=php5-fpm,php7-fpm ./build.sh` |
+| `arm` | php5（arm64 单架构） | `BUILD_PLATFORMS=linux/arm64 CNB_SKIP_DIRS=php7-fpm,php8-fpm,postgres16 ./build.sh` |
+| `arm` | php7（arm64 单架构） | `BUILD_PLATFORMS=linux/arm64 CNB_SKIP_DIRS=php5-fpm,php8-fpm,postgres16 ./build.sh` |
+| `arm` | php8 / postgres16（arm64 单架构） | `BUILD_PLATFORMS=linux/arm64 CNB_SKIP_DIRS=php5-fpm,php7-fpm ./build.sh` |
+
+`arm` 分支推的是**同名 tag 的单架构 index**，会整份覆盖 main 的双架构 index；
+arm64 侧刷完要恢复双架构，重跑一次 main。详见 [arm-branch.md](arm-branch.md)。
 
 - 拆三条的原因：php5/php7 要重编译内核，amd64 单镜像 15~25 分钟，arm64 走 QEMU 模拟
   编译要慢数倍，两个合在一条 job 里会逼近 4h 上限、且一处失败全挂。目录清单仍只由
