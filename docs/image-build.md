@@ -68,7 +68,7 @@ compose 模板中 `image:` 与 `build:` 同时存在时，`--build` 会构建并
 |---|---|---|---|
 | `php5-fpm` | — | — | 无构建参数 |
 | `php7-fpm` | `APT_MIRROR` | `mirrors.aliyun.com` | 改回官方源：`--build-arg APT_MIRROR=deb.debian.org` |
-| `php8-fpm` | `PHP_VERSION` | `8.4` | 已验证 8.4；`--build-arg PHP_VERSION=8.2` 换小版本 |
+| `php8-fpm` | `PHP_VERSION` | `8.4` | 官方修复版分支下限；`< 8.4` 构建期直接判死（PHP2Shell 无修复） |
 | `php8-fpm` | `APT_MIRROR` | `mirrors.aliyun.com` | 同上 |
 | `postgres16` | — | — | pgvector 走 PGDG 源 |
 
@@ -83,7 +83,12 @@ compose 模板中 `image:` 与 `build:` 同时存在时，`--build` 会构建并
 3. 构建期自检：`pdftotext` / `pdftoppm` 必须落位，`ext-curl` / `ext-pdo_pgsql` 必须加载，
    缺任何一个直接 `exit 1`——这类缺失在运行期表现为晦涩的 `command not found`
    或 composer 的 `Problem 1`，故落位即判死。
-4. 装 composer，packagist 指向 `mirrors.aliyun.com/composer`（`packagist.phpcomposer.com` 已停同步）。
+4. PHP2Shell 自检：PHP 版本必须 ≥ 8.4（`PHP_VERSION` 可被 `--build-arg` 改掉，退回 8.2
+   就丢了官方修复），且 `max_multipart_body_parts` 必须存在。
+   （`session.upload_progress.enabled` 在官方 8.4 上仍是 On，不作判死条件——它的利用路径
+   正是本 CVE 修掉的那条内存超限清理路径。）
+   `pecl install mongodb` 另带三次退避重试：pecl 元数据偶发瞬时失败，不该让整条构建红。
+5. 装 composer，packagist 指向 `mirrors.aliyun.com/composer`（`packagist.phpcomposer.com` 已停同步）。
 
 ### php7-fpm / php5-fpm
 
@@ -116,6 +121,11 @@ PECL 安装器不认 `https://` 直链本身，需要剥成 `pecl.php.net/get/<f
   `-c config_file=...` 显式启用（官方镜像源码构建在 `/usr/local/pgsql`，不读该路径）。
 - 为什么不挂载：sibling daemon 场景下 `docker run -v` 的源路径在宿主机解析，
   仓库里的 conf 只存在于构建容器内，bind mount 行不通。
+- 构建期自检：`$(pg_config --sharedir)/extension/vector.control` 必须存在、
+  `postgresql.conf` 必须落在 CMD 指定的 `/etc/postgresql/postgresql.conf`。
+  扩展目录用 `pg_config` 定位而不写死——官方镜像是源码构建（`/usr/local/share/postgresql`），
+  PGDG 的 deb 按 Debian 布局装到 `/usr/share/postgresql/16`，写死哪条都会在另一种布局上误判。
+  PGDG 源上缺某架构的包时 apt 会静默装个空壳，只有校验能拦。
 
 ## 发布
 
@@ -132,17 +142,18 @@ PECL 安装器不认 `https://` 直链本身，需要剥成 `pecl.php.net/get/<f
 | `main` | php7（双架构） | `BUILD_PLATFORMS=linux/amd64,linux/arm64 CNB_SKIP_DIRS=php5-fpm,php8-fpm,postgres16 ./build.sh` |
 | `main` | php8 / postgres16（双架构） | `BUILD_PLATFORMS=linux/amd64,linux/arm64 CNB_SKIP_DIRS=php5-fpm,php7-fpm ./build.sh` |
 
-- 拆三条的原因：php5/php7 要重编译内核，amd64 单镜像 15~25 分钟，arm64 走 QEMU 模拟
-  编译要慢数倍，两个合在一条 job 里会逼近 4h 上限、且一处失败全挂。目录清单仍只由
+- 拆三条的原因：php5/php7 要重编译内核（amd64 单镜像 15~25 分钟，arm64 那份走 QEMU
+  或原生节点都不便宜），两个合在一条 job 里会逼近 4h 上限、且一处失败全挂。目录清单仍只由
   `build.sh` 维护。
 - 只在 push 时触发，不挂 PR——全量构建太重。
 - `timeout: 4h` 同时放大「无输出超时」与「Job 最长执行」：
   php5/php7 的源码重编译 + pecl 编译段有长时间无输出窗口，不声明会被误杀；
-  arm64 那份还要过 QEMU 模拟编译。
+  arm64 那份可能还要过 QEMU 模拟（取决于节点架构）。
 - 历史坑（EAS-8371 收口时修）：早先是「分支即架构」（main 推 amd64、arm 分支推 arm64、
   tag 同名）。单架构 index 后推的整份覆盖先推的，arm 分支自身又跑不起来（停在
   `5cceeb7`，连续两次 error），arm64 一度完全取不到。故改 main 单分支出双架构：
-  一个 tag 只有一个生产者，不会互相覆盖。arm 分支已不再承担产出职责。
+  一个 tag 只有一个生产者，不会互相覆盖。arm 分支现降级为 arm64 兜底通道（刷完要重跑
+  main 恢复双架构），日常产出只走 main。
 
 ### GitHub Actions（备用通道，仅 amd64）
 

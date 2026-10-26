@@ -58,7 +58,9 @@ docker buildx imagetools inspect docker.cnb.cool/doc5/lnmp:php8
 
 > 历史坑（EAS-8371 收口时修）：早先这套是「分支即架构」——main 推 amd64、arm 分支
 > 推 arm64、**同名 tag**。单架构 index 后推的整份覆盖先推的，而 arm 分支自身跑不起来，
-> 结果 arm64 一度完全取不到。故改为 main 单分支出双架构，一个 tag 只有一个生产者。
+> 结果 arm64 一度完全取不到。故改为 main 单分支出双架构，一个 tag 只有一个生产者；
+> 现存的 `arm` 分支只作 arm64 兜底通道（需要「原生 arm64 重做一遍」时手动触发它），
+> 它跑完照样会盖掉双架构 tag —— 刷完回来重跑一次 main 即恢复。别在两条分支间来回触发。
 
 ### 2.3 多架构 manifest（推荐给混合集群）
 
@@ -72,8 +74,10 @@ BUILD_PLATFORMS=linux/amd64,linux/arm64 ./build.sh php8-fpm php8
 
 之后 x86 机器与 arm 机器 `docker pull` 同一个 tag，docker 自动挑对应层，无需 `--platform`。
 
-代价：buildx 多平台构建在 QEMU 模拟下跑另一架构，php7/php5 的源码重编译段会明显变慢
-（单架构约 20 分钟，交叉构建更久）。`.cnb.yml` 的 stage `timeout: 4h` 就是为此留的余量。
+代价：buildx 多平台构建时，与宿主不同的那份要靠 QEMU 跑它的 RUN 段，php5/php7 的源码
+重编译会明显变慢（单架构十几分钟，交叉构建更久）。`.cnb.yml` 的 stage `timeout: 4h`
+就是为此留的余量。CNB 上若该 job 拿到的是对应架构的原生节点，则不受这个代价影响 ——
+同一轮构建里 amd64 与 arm64 两条线并行，总耗时约等于慢的那一条。
 
 ## 3. 各架构下的已知差异
 
