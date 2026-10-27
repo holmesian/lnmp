@@ -1,4 +1,6 @@
-# PHP 版本可用 --build-arg PHP_VERSION=8.5 覆盖（已验证 8.4）
+# PHP 版本可用 --build-arg PHP_VERSION=8.5 覆盖。
+# 8.4 是 PHP2Shell（CVE-2026-109618 / CVE-2026-109619）有官方修复版的第一个分支
+# （8.2 位于 EOL 边界、8.1 及更早无修复），故默认钉 8.4 —— 不要退回 8.2 及以下。
 ARG PHP_VERSION=8.4
 FROM php:${PHP_VERSION}-fpm
 
@@ -43,7 +45,14 @@ RUN apt-get update  \
     && docker-php-ext-enable redis \
     && pecl install imagick \
     && docker-php-ext-enable imagick \
-    && pecl install mongodb \
+    # mongodb 带重试（EAS-8371）：pecl 默认通道偶发 "No releases available for package
+    # pecl.php.net/mongodb"（同一 job 里 redis / imagick 都装得好好的，属上游元数据瞬时
+    # 解析失败，重跑就好）。这条不该让整条构建红，故装三次、逐次退避；仍失败才真算失败，
+    # 不会静默少装一个扩展。
+    && { for i in 1 2 3; do \
+           pecl install mongodb && break; \
+           echo "[build] mongodb 第 ${i} 次安装失败，退避重试"; sleep $((i * 15)); \
+         done; pecl list | grep -q '^mongodb '; } \
     && docker-php-ext-enable mongodb \
     && apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false \
     && rm -r /var/lib/apt/lists/* \
@@ -67,7 +76,25 @@ RUN apt-get update  \
        || { echo "FATAL: ext-curl 未加载（基础镜像变更或 ext 安装段失败）"; exit 1; } \
     && php -m | grep -qi '^pdo_pgsql$' \
        || { echo "FATAL: ext-pdo_pgsql 未加载（docker-php-ext-install 段失败）"; exit 1; } \
-    && echo "[build] ext-curl / ext-pdo_pgsql 已就位（DataStation server 依赖）"
+    && echo "[build] ext-curl / ext-pdo_pgsql 已就位（DataStation server 依赖）" \
+    # 构建期自检（PHP2Shell，EAS-8371）：CVE-2026-109618 / CVE-2026-109619 只在有官方
+    # 修复版的分支上才算「已修」，而 PHP_VERSION 是可被 --build-arg 改掉的口子 —— 传 8.2
+    # 或更早，镜像会悄悄退回未修复状态（php8 目录不像 php5/php7 有源码编译段的补丁校验
+    # 兜底）。故此处按版本判死：< 8.4 直接失败。
+    && { v="$(php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;')"; \
+         maj="${v%.*}"; min="${v#*.}"; \
+         if [ "$maj" -lt 8 ] || { [ "$maj" -eq 8 ] && [ "$min" -lt 4 ]; }; then \
+           echo "FATAL: PHP ${v} 不含 PHP2Shell(CVE-2026-109618/109619) 官方修复，请用 PHP_VERSION>=8.4"; exit 1; \
+         fi; \
+         echo "[build] PHP ${v} 属官方修复分支（PHP2Shell 已修）"; } \
+    # 官方修复引入的指令：max_multipart_body_parts 存在，即说明基础镜像带着 multipart 分段
+    # 限制（默认 max_input_vars + max_file_uploads）。
+    # 只校验这一条，不校验 session.upload_progress.enabled —— 实测官方 php:8.4-fpm 上它是 On，
+    # 按「必须为 Off」判死会让正确版本构建失败。它的利用路径正是本 CVE 修掉的那条内存超限
+    # 清理路径，修掉之后 On 无害。
+    && php -r 'exit(ini_get("max_multipart_body_parts") === false ? 1 : 0);' \
+       || { echo "FATAL: 缺少 max_multipart_body_parts（基础镜像不是 PHP2Shell 修复版）"; exit 1; } \
+    && echo "[build] PHP2Shell 缓解指令已就位（max_multipart_body_parts）"
 
 # Donwload and install composer
 # packagist 镜像走 mirrors.aliyun.com：原 packagist.phpcomposer.com 已停止同步
