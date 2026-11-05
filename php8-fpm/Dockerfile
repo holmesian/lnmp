@@ -106,4 +106,4 @@ RUN curl -sSL "https://getcomposer.org/installer" | php \
         && composer config -g repo.packagist composer https://mirrors.aliyun.com/composer/
 
 WORKDIR /www
-RUN usermod -u 1000 www-data
+RUN usermod -u 1003 www-data && groupmod -g 1003 www-data
