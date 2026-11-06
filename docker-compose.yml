@@ -44,32 +44,9 @@ services:
         networks:
           - default
 
-    mysql:
-        image: mysql:5
-        container_name: mysql
-        hostname: mysql
-        env_file:
-            - .env
-        volumes:
-            - ${MYSQLDATA}:/var/lib/mysql/:${MYSQLDATATYPE:-rw}
-            - ./etc/my.cnf:/etc/mysql/mysql.conf.d/my.cnf:${WWWROOTTYPE:-rw}
-        restart: always
-        deploy:
-            resources:
-               limits:
-                   cpus: "3.00"
-                   memory: 1.8G
-
-        ports:
-            - "${MYSQLPORT:-3306}:3306"
-        networks:
-            - default
-        environment:
-            MYSQL_ROOT_PASSWORD: ${MYSQLPASWD:-123456}
-            TZ: "Asia/Shanghai"
 
     postgresql:
-        image: postgres:16
+        image: docker.cnb.cool/holmesian/datastation/postgres-pgvector:16
         container_name: postgresql
         hostname: postgresql
         # 注意：这里不能用 env_file: .env —— .env 里的 PGDATA 是宿主路径，
@@ -82,13 +59,16 @@ services:
         # 必须显式指定 config_file，否则挂载形同虚设
         command: postgres -c config_file=/etc/postgresql/postgresql.conf
         restart: always
+        shm_size: "1g"
         deploy:
             resources:
                limits:
-                   cpus: "2.00"
-                   memory: 512MB
+                   cpus: "3.00"
+                   memory: 3072MB
         ports:
-            - "${PGPORT:-5432}:5432"
+            # 只监听回环：容器间通过服务名 postgresql 互访，宿主侧 prosody 用 127.0.0.1。
+            # 不要把 5432 暴露到公网（0.0.0.0:5432 会直接被扫描与爆破）。
+            - "127.0.0.1:${PGPORT:-5432}:5432"
         networks:
           - default
         environment:
