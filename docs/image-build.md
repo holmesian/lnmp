@@ -87,6 +87,7 @@ compose 模板中 `image:` 与 `build:` 同时存在时，`--build` 会构建并
    就丢了官方修复），且 `max_multipart_body_parts` 必须存在。
    （`session.upload_progress.enabled` 在官方 8.4 上仍是 On，不作判死条件——它的利用路径
    正是本 CVE 修掉的那条内存超限清理路径。）
+   `pecl install mongodb` 另带三次退避重试：pecl 元数据偶发瞬时失败，不该让整条构建红。
 5. 装 composer，packagist 指向 `mirrors.aliyun.com/composer`（`packagist.phpcomposer.com` 已停同步）。
 
 ### php7-fpm / php5-fpm
@@ -120,9 +121,11 @@ PECL 安装器不认 `https://` 直链本身，需要剥成 `pecl.php.net/get/<f
   `-c config_file=...` 显式启用（官方镜像源码构建在 `/usr/local/pgsql`，不读该路径）。
 - 为什么不挂载：sibling daemon 场景下 `docker run -v` 的源路径在宿主机解析，
   仓库里的 conf 只存在于构建容器内，bind mount 行不通。
-- 构建期自检：`/usr/share/postgresql/16/extension/vector.control` 必须存在、
+- 构建期自检：`$(pg_config --sharedir)/extension/vector.control` 必须存在、
   `postgresql.conf` 必须落在 CMD 指定的 `/etc/postgresql/postgresql.conf`。
-  arm64 尤其要判——PGDG 源上缺 aarch64 包时 apt 会静默装个空壳，只有校验能拦。
+  扩展目录用 `pg_config` 定位而不写死——官方镜像是源码构建（`/usr/local/share/postgresql`），
+  PGDG 的 deb 按 Debian 布局装到 `/usr/share/postgresql/16`，写死哪条都会在另一种布局上误判。
+  PGDG 源上缺某架构的包时 apt 会静默装个空壳（arm64 的 aarch64 包尤其要判），只有校验能拦。
 
 ## 发布
 
